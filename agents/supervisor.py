@@ -54,6 +54,9 @@ Available agents:
    - Retrieve structured business information.
    - Generate read-only PostgreSQL queries.
    - Answer customer, sales and support questions.
+   - Read churn risk predictions from the registered
+     machine learning model (which active customers
+     are at high, medium or low risk of churning).
 
 2. Research Agent
    - Retrieve company policies.
@@ -184,8 +187,12 @@ class SupervisorAgent:
 
             elif task.analysis_type != "none":
 
-                raise ValueError(
-                    "Unexpected analytics type"
+                # SQL and research agents never read
+                # analysis_type, so a label the model added
+                # there grants nothing; drop it instead of
+                # failing the whole request.
+                task = task.model_copy(
+                    update={"analysis_type": "none"}
                 )
 
             # An analytics task always runs the whole

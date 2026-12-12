@@ -39,9 +39,9 @@ enterprise.support_tickets
 enterprise.churn_predictions
 - prediction_id: BIGINT
 - customer_id: VARCHAR
-- churn_probability: NUMERIC
-- risk_level: VARCHAR
-- model_version: VARCHAR
+- churn_probability: NUMERIC, 0 to 1
+- risk_level: VARCHAR, one of 'High', 'Medium', 'Low'
+- model_version: VARCHAR, for example 'churn_classifier:v1'
 - prediction_date: TIMESTAMP
 
 Approved views:
@@ -77,6 +77,14 @@ enterprise.v_customer_360
 - total_tickets
 - unresolved_tickets
 
+enterprise.v_churn_risk_summary
+- model_version
+- contract
+- risk_level
+- active_customers
+- avg_churn_probability_pct
+- monthly_charges_at_risk
+
 Business definitions:
 
 1. Churn rate is churned customers divided by
@@ -91,8 +99,23 @@ Business definitions:
 
 5. Sales and support records are synthetic.
 
-6. The churn_predictions table may be empty
-   until ML integration is completed.
+6. churn_predictions holds model-estimated churn
+   probabilities for active (not yet churned)
+   customers, all from one model version. They are
+   predictions, not observed churn. Always report
+   the model_version used.
+
+   churn_predictions has no contract column. For
+   risk counts by contract or risk level, query
+   v_churn_risk_summary. Its rows are already
+   grouped, so count customers with
+   SUM(active_customers), never COUNT(*). Example:
+
+   SELECT model_version, contract,
+          SUM(active_customers) AS high_risk_customers
+   FROM enterprise.v_churn_risk_summary
+   WHERE risk_level = 'High'
+   GROUP BY model_version, contract
 
 7. Sales data uses a synthetic reference date
    of December 1, 2026.
@@ -108,6 +131,7 @@ ALLOWED_TABLES = {
     "v_churn_summary",
     "v_monthly_revenue",
     "v_support_summary",
-    "v_customer_360"
+    "v_customer_360",
+    "v_churn_risk_summary"
 
 }

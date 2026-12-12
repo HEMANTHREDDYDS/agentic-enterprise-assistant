@@ -32,6 +32,9 @@ ALLOWED_FUNCTIONS = {
 }
 
 
+SYNTAX_NOT_FUNCTIONS = (exp.Connector, exp.Case, exp.If)
+
+
 def validate_sql(query: str) -> str:
 
     if not query.strip():
@@ -68,6 +71,12 @@ def validate_sql(query: str) -> str:
     # PostgreSQL function calls.
 
     for function in statement.find_all(exp.Func):
+
+        # sqlglot models AND/OR and CASE ... WHEN as Func
+        # subclasses. They are syntax, not function calls,
+        # and cannot reach anything outside the query.
+        if isinstance(function, SYNTAX_NOT_FUNCTIONS):
+            continue
 
         if isinstance(function, exp.Anonymous):
             name = function.name.upper()
