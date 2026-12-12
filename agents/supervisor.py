@@ -1,3 +1,4 @@
+import re
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -24,6 +25,24 @@ class PlannedTask(BaseModel):
         "support",
         "escalation"
     ] = "none"
+
+
+# Planning labels the model sometimes copies into the
+# instruction text ("Use the analysis_type none."). The SQL
+# agent would turn them into a filter on a column that does
+# not exist, so they are removed before dispatch.
+_LABEL_SENTENCE = re.compile(
+    r"[^.!?\n]*\banalysis[ _]type\b[^.!?\n]*[.!?]?",
+    re.IGNORECASE,
+)
+
+
+def clean_instruction(text: str) -> str:
+    """Remove sentences that only carry the analysis_type label."""
+
+    cleaned = _LABEL_SENTENCE.sub("", text)
+
+    return re.sub(r"\s{2,}", " ", cleaned).strip() or text.strip()
 
 
 class TaskPlan(BaseModel):
@@ -76,6 +95,8 @@ Planning rules:
 - Do not repeat identical tasks.
 - For analytics tasks, specify a valid analysis_type.
 - For SQL and research tasks, use analysis_type none.
+- Put analysis_type only in its field. Never mention
+  analysis types in the instruction text.
 - Never plan database writes or external actions.
 - Never invent unavailable capabilities.
 - Tasks must be independently executable using
@@ -173,6 +194,10 @@ class SupervisorAgent:
             if not task.instruction.strip():
 
                 raise ValueError("Empty task instruction")
+
+            task = task.model_copy(
+                update={"instruction": clean_instruction(task.instruction)}
+            )
 
             if task.agent == "analytics":
 
