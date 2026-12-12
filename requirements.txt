@@ -18,6 +18,7 @@ pgvector
 pandas
 numpy
 scikit-learn
+mlflow==3.18.1
 
 fastapi
 uvicorn

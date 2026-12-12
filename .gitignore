@@ -37,3 +37,6 @@ logs/
 .venv/
 __pycache__/
 .pytest_cache/
+# MLflow tracking store and model artifacts (local, may hold customer data)
+mlruns/
+mlartifacts/

@@ -450,3 +450,110 @@ run.
   not enforced.
 - Deleting a memory does not remove old checkpoints or audit
   entries; `memory.retention` handles those.
+
+## Phase 8: Churn Prediction Model with MLflow
+
+A churn model is trained on the customer data and tracked
+and registered with MLflow. The assistant can then answer
+"who is likely to churn" as well as "who has churned".
+Everything runs locally: the MLflow store is a SQLite file
+in `mlruns/` (git-ignored), and MLflow's usage telemetry is
+switched off.
+
+### Flow
+
+```mermaid
+flowchart LR
+    C[(enterprise.customers)] --> T[ml.train_churn<br/>CV model selection,<br/>held-out test]
+    T --> R[MLflow run + registry<br/>churn_classifier vN]
+    R -->|passes gate| A[alias: champion]
+    A --> S[ml.score_customers<br/>active customers only]
+    S --> P[(churn_predictions)]
+    P --> V[(v_churn_risk_summary)]
+    V --> Q[SQL agent via MCP<br/>read-only]
+```
+
+### Files
+
+```
+ml/
+  features.py        feature list (no id, no label), data fingerprint
+  model.py           pipelines, metrics, risk bands, promotion gate
+  registry.py        local MLflow tracking + registry helpers
+  train_churn.py     python -m ml.train_churn
+  score_customers.py python -m ml.score_customers
+  setup_db.py        python -m ml.setup_db   (admin, idempotent)
+```
+
+### Run
+
+```bash
+pip install -r requirements.txt
+python -m ml.setup_db          # create v_churn_risk_summary, grant to agent
+python -m ml.train_churn       # train, log, register, maybe promote
+python -m ml.score_customers   # write champion scores to churn_predictions
+mlflow ui --backend-store-uri sqlite:///mlruns/mlflow.db   # optional, local UI
+```
+
+### Training and promotion
+
+- Features: contract, tenure, charges, services, payment
+  method and demographics. `customer_id` and `churn` are
+  never features.
+- Logistic regression and gradient boosting are compared by
+  5-fold cross-validated ROC AUC on the training split (80%).
+  The winner is scored once on the held-out 20%.
+- Each run logs parameters, CV and test metrics (ROC AUC,
+  PR AUC, Brier, F1, precision, recall), a SHA-256 of the
+  training data, the git commit and the model signature.
+- The model is saved in skops format rather than pickle.
+- Every run is registered. The `champion` alias moves only if
+  held-out ROC AUC is at least `CHURN_MIN_ROC_AUC` (0.80) and
+  not below the current champion's.
+
+Current result (2026-12-12): logistic regression, held-out
+ROC AUC 0.837, PR AUC 0.637, Brier 0.140, registered as
+`churn_classifier` version 1 (champion).
+
+### Scoring
+
+`ml.score_customers` replaces `churn_predictions` in one
+transaction with champion scores for active (not yet churned)
+customers only. Risk levels: High ≥ 0.60, Medium ≥ 0.30,
+otherwise Low. Every row carries `model_version`, for example
+`churn_classifier:v1`. History stays in MLflow.
+
+### Agent access
+
+`enterprise_agent` can SELECT `churn_predictions` and
+`v_churn_risk_summary` but cannot write them. Both are on the
+SQL allowlist. The schema notes tell the SQL agent that these
+are predictions, not observed churn, and that it must report
+the model version.
+
+Also fixed in this phase: the SQL validator rejected `AND`,
+`OR` and `CASE`, because the installed sqlglot models them as
+functions. Unsafe functions inside them are still rejected
+(tested).
+
+### Tests
+
+```bash
+python -m pytest tests/test_ml_churn.py -v   # needs Postgres
+```
+
+Training uses the real customer data, but writes to a
+temporary MLflow store. Scoring runs inside a transaction
+that is rolled back. The tests cover leakage-free features,
+risk bands, the promotion gate, registration and alias,
+signature and safe format, scoring only active customers
+without duplicates, and agent read-only access.
+
+### Limitations
+
+- Databricks is not used; this is the local MLflow version.
+- There is no sentiment model.
+- The data is a single snapshot, so the active customers
+  scored were also in the training data. The held-out test
+  metrics are the honest performance estimate.
+- No drift monitoring or scheduled retraining yet.

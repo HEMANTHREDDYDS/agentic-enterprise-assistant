@@ -160,3 +160,36 @@ LEFT JOIN sales_summary s
 
 LEFT JOIN ticket_summary t
     ON c.customer_id = t.customer_id;
+
+-- ==========================================
+-- CHURN RISK SUMMARY (Phase 8 model scores)
+-- ==========================================
+
+CREATE OR REPLACE VIEW enterprise.v_churn_risk_summary AS
+
+SELECT
+
+    p.model_version,
+
+    c.contract,
+
+    p.risk_level,
+
+    COUNT(*) AS active_customers,
+
+    ROUND(
+        100.0 * AVG(p.churn_probability),
+        2
+    ) AS avg_churn_probability_pct,
+
+    ROUND(
+        SUM(c.monthly_charges),
+        2
+    ) AS monthly_charges_at_risk
+
+FROM enterprise.churn_predictions AS p
+
+JOIN enterprise.customers AS c
+    ON c.customer_id = p.customer_id
+
+GROUP BY p.model_version, c.contract, p.risk_level;

@@ -80,7 +80,8 @@ def configure_agent_role():
                 enterprise.v_churn_summary,
                 enterprise.v_monthly_revenue,
                 enterprise.v_support_summary,
-                enterprise.v_customer_360
+                enterprise.v_customer_360,
+                enterprise.v_churn_risk_summary
 
             TO enterprise_agent
             """,
