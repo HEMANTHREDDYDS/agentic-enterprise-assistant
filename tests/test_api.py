@@ -623,3 +623,24 @@ def test_memories_are_private(client):
     assert client.delete(
         f"/memories/{memory_id}", headers=alice
     ).status_code == 204
+
+
+def test_user_id_is_case_insensitive_at_login(client):
+
+    # Phones and browsers often capitalise the first letter.
+    response = login(client, "  Alice ")
+
+    assert response.status_code == 200
+    assert response.json()["user_id"] == "alice"
+
+
+def test_users_are_stored_in_lower_case():
+
+    with admin() as c:
+        user_admin.create_user(c, "Dave.Smith", "analyst", PASSWORD)
+        stored = c.execute(
+            "SELECT user_id FROM memory.app_users WHERE user_id = 'dave.smith'"
+        ).fetchone()
+        c.execute("DELETE FROM memory.app_users WHERE user_id = 'dave.smith'")
+
+    assert stored == ("dave.smith",)
