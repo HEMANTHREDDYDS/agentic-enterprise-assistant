@@ -2,3 +2,7 @@
 [browser]
 gatherUsageStats = false
 serverAddress = "localhost"
+
+[client]
+# Hide developer menu items (such as Deploy) from users.
+toolbarMode = "minimal"

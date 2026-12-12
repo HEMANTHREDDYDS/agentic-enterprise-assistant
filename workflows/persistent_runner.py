@@ -503,12 +503,49 @@ class EnterpriseRunner:
     # approval
 
     def pending_approval(self, reviewer_id: str, thread_id: str):
+        """The pending draft, for its owner or an allowed
+        reviewer. Viewing is not deciding: with independent
+        approval the owner may see the draft but not decide."""
 
-        thread_id = self._require_reviewer(reviewer_id, thread_id)
+        thread_id = self._require_viewer(reviewer_id, thread_id)
 
         pending = self._approval_interrupts(self._snapshot(thread_id))
 
         return pending[0] if pending else None
+
+    def can_decide(self, reviewer_id: str, thread_id: str) -> bool:
+        """Whether this user may approve or reject the thread's
+        report (the same rule submit_approval enforces)."""
+
+        validate_user_id(reviewer_id)
+
+        owner = self.conversations.get_owner(parse_thread_id(thread_id))
+
+        return owner is not None and bool(
+            self.approver_check(reviewer_id, owner)
+        )
+
+    def _require_viewer(self, user_id, thread_id) -> str:
+
+        validate_user_id(user_id)
+
+        thread_id = parse_thread_id(thread_id)
+
+        owner = self.conversations.get_owner(thread_id)
+
+        if owner is not None and (
+            user_id == owner or self.approver_check(user_id, owner)
+        ):
+            return thread_id
+
+        self._audit(
+            "approval_denied",
+            "unauthorised",
+            user_id=user_id,
+            thread_id=thread_id if owner else None
+        )
+
+        raise AccessDenied("Unknown thread")
 
     def _require_reviewer(self, reviewer_id, thread_id) -> str:
 
@@ -793,7 +830,7 @@ class EnterpriseRunner:
         """Approved exports of a thread, for its owner or an
         allowed reviewer."""
 
-        thread_id = self._require_reviewer(reviewer_id, thread_id)
+        thread_id = self._require_viewer(reviewer_id, thread_id)
 
         with self.engine.connect() as connection:
 

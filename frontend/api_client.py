@@ -101,9 +101,14 @@ class ApiClient:
         return self._json("POST", f"/threads/{thread_id}/recover", token)
 
     def pending(self, token, thread_id):
-        return self._json(
+        body = self._json(
             "GET", f"/threads/{thread_id}/approval", token
-        )["pending_approval"]
+        )
+        pending = body["pending_approval"]
+        if pending:
+            pending = {**pending,
+                       "can_decide": body.get("can_decide", True)}
+        return pending
 
     def approvals(self, token):
         return self._json("GET", "/approvals", token)["pending"]

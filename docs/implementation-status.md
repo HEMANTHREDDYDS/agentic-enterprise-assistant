@@ -17,7 +17,7 @@ else is reported, not re-verified.
 | Key packages | langgraph 1.3.2, langgraph-checkpoint-postgres 3.3.0, mcp 1.30.0, sqlglot 30.40.0, SQLAlchemy 2.1.10, psycopg 3.3.10 |
 | Key packages (Phase 8) | mlflow 3.18.1, scikit-learn 1.9.1 |
 | Key packages (Phase 9) | fastapi 0.167.0, uvicorn 0.56.0, streamlit 1.68.0, pyjwt 2.15.1, argon2-cffi 25.1.0 |
-| Test suite | `python -m pytest tests/`: **289 passed**, 0 failed, 0 skipped (2026-12-12); offline subset for CI (`-m "not integration"`): 167 passed in a clean copy with no `.env` |
+| Test suite | `python -m pytest tests/`: **291 passed**, 0 failed, 0 skipped (2026-12-12); offline subset for CI (`-m "not integration"`): 168 passed in a clean copy with no `.env` |
 
 ## Summary
 
@@ -34,7 +34,7 @@ else is reported, not re-verified.
 | 9 FastAPI and Streamlit | complete for local scope | 39 tests (`test_api.py`, `test_frontend.py`); live HTTP run with the real model: login, ask, cross-user 404, approver decision, PDF download, replay 409; Streamlit served. Plain HTTP on 127.0.0.1 only, TLS in Phase 11 |
 | 10 Evaluation and LLMOps | complete for local scope | 5 suites, 40 cases, MLflow experiment `agent-evaluation`, quality gate passed (SQL 0.83, routing 0.92, safety 1.00, e2e 1.00); run metrics per request and `/ops/metrics`; 24 new tests |
 | 11 Docker and CI | complete for local scope; Azure not used (your choice) | API and UI images, hardened compose services; live ask/approve/PDF flow through the API container; GitHub Actions workflow (offline tests, image build and checks, gitleaks); quality gate passed again |
-| 12 Portfolio | started | README rewritten as a project front page; per-phase detail in `docs/technical-guide.md` |
+| 12 Portfolio | complete | README front page with real screenshots, `docs/demo.md`, `docs/technical-guide.md`; independent-approval viewing fixed; CI actions updated |
 
 ## Phase 7 detail
 
@@ -329,15 +329,35 @@ Bugs found while building this phase, both fixed and tested:
 
 ### Limitations
 
-- The GitHub Actions run itself is verified only after the push.
 - CI skips integration tests and the evaluation gate (no data or
   model on GitHub runners); run `scripts/full_check.sh` locally.
 - With `AUTH_REQUIRE_INDEPENDENT_APPROVAL=true` the report owner
-  gets 404 when viewing their own pending report or exports
-  (default mode unaffected).
+  got 404 when viewing their own pending report or exports (fixed
+  in Phase 12).
 - No TLS and no cloud deployment.
 
-## Next action
+## Phase 12 detail
 
-Phase 12 (portfolio polish): screenshots of the web app, a short
-demo walkthrough, and a final review of the documentation.
+### Implemented
+
+- README rewritten as a project front page, with screenshots from
+  a real run (demo users, test database, local model).
+- `docs/demo.md`: 10-minute demo script.
+- Independent approval: the owner may view their pending draft and
+  exports; only an approver may decide. `GET .../approval` returns
+  `can_decide`; the web app hides decision buttons when false.
+- Streamlit developer menu hidden; GitHub Actions on current
+  versions (Node 24).
+
+### Results (2026-12-12)
+
+- GitHub Actions for Phase 11 passed on the first run (tests,
+  Docker image build, secret scan).
+- See the test summary at the top of this page for the latest full
+  run.
+
+## Status
+
+All 12 phases are complete for the local scope. Not built, by
+choice: Azure or other cloud deployment, Databricks, a sentiment
+model, TLS, single sign-on.
