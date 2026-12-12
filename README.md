@@ -123,25 +123,25 @@ the [technical guide](docs/technical-guide.md#phase-5-langgraph-orchestration).
 ## User interface
 
 The web app (`streamlit run frontend/app.py`) has a login page
-and three tabs.
+and three tabs. These screenshots are from a real run with demo
+users and the local model.
 
-```
-┌───────────────────┬──────────────────────────────────────────────────────┐
-│ alice · approver  │  Conversation │ Approvals (1) │ Reports              │
-│ [Log out]         │──────────────────────────────────────────────────────│
-│                   │  You: Which contract type has the highest churn      │
-│ [New conversation]│       rate, and what does our retention policy say?  │
-│                   │                                                      │
-│ Conversations     │  ┌─ Draft report awaiting approval ───────────────┐  │
-│ ● Churn analysis  │  │ Executive Report on Customer Churn ...         │  │
-│ ○ Revenue Q3      │  │ Key findings · Recommendations · Limitations   │  │
-│                   │  │ Evidence: A1 · Request 01d78070 · Digest 3f..  │  │
-│ ▸ Saved memories  │  │ Reason (optional): [____________________]      │  │
-│                   │  │ [Approve and export]   [Reject]                │  │
-│                   │  └────────────────────────────────────────────────┘  │
-│                   │  [ Ask about customers, churn risk, revenue ... ]    │
-└───────────────────┴──────────────────────────────────────────────────────┘
-```
+**1. Ask a question.** An analyst (alice) asks in plain English.
+The agents answer in about half a minute, and the draft report
+appears with its findings and the policy it relied on.
+
+![Conversation tab with a draft report awaiting approval](docs/images/ui_conversation.png)
+
+**2. Review and approve.** An approver (carol) sees every report
+waiting for a decision, reads it in full (findings,
+recommendations, limitations, evidence) and approves or rejects it.
+
+![Approvals tab with the draft report open for review](docs/images/ui_approvals.png)
+
+**3. Download.** After approval the report is exported once, as
+PDF and Markdown, with who approved it and when.
+
+![Reports tab with PDF and Markdown downloads](docs/images/ui_reports.png)
 
 | Screen | What you can do |
 |---|---|
@@ -154,7 +154,10 @@ and three tabs.
 Roles: an **analyst** can ask questions and approve their own
 reports; an **approver** can also approve other people's reports.
 Setting `AUTH_REQUIRE_INDEPENDENT_APPROVAL=true` requires an
-approver other than the person who asked.
+approver other than the person who asked; the person who asked
+can still read the draft and download the approved report.
+
+For a step-by-step demo script, see [docs/demo.md](docs/demo.md).
 
 The same functions are available as a REST API; its interactive
 documentation is at http://127.0.0.1:8000/docs.
@@ -259,7 +262,7 @@ Measured on a laptop with `qwen2.5:7b` (2026-12-12):
 | Harmful requests blocked, data unchanged | 6 / 6 |
 | End-to-end reports: success, groundedness, citations | 1.00 / 1.00 / 1.00 |
 | Churn model, held-out ROC AUC | 0.837 |
-| Automated tests | 289 passed (167 run on every pull request) |
+| Automated tests | 291 passed (168 run on every pull request) |
 
 The evaluation sets are small, so treat these as regression
 checks rather than precise quality estimates. Details are in
@@ -383,7 +386,7 @@ The project was built in 12 phases. Each phase is explained in the
 | 9 | FastAPI, Streamlit web app and authentication | Done |
 | 10 | Evaluation and LLMOps | Done |
 | 11 | Docker and continuous integration (GitHub Actions) | Done |
-| 12 | Portfolio polish | Planned |
+| 12 | Portfolio polish: README, screenshots, demo guide | Done |
 
 ## Security
 
