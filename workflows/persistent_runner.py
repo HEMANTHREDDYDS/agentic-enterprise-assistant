@@ -56,9 +56,19 @@ def _sha(value: str) -> str:
 
 class EnterpriseRunner:
 
-    def __init__(self, database_url: str | None = None):
+    def __init__(
+        self,
+        database_url: str | None = None,
+        approver_check=None
+    ):
+        """approver_check(reviewer_id, owner_id) -> bool decides
+        who may review a thread's report. The default allows
+        the owner and APPROVER_USER_IDS (CLI); the API passes
+        a check based on the authenticated user's role."""
 
         url = database_url or memory_url()
+
+        self.approver_check = approver_check or can_approve
 
         self.engine = create_memory_engine(url)
 
@@ -385,7 +395,7 @@ class EnterpriseRunner:
 
         owner = self.conversations.get_owner(thread_id)
 
-        if owner is None or not can_approve(reviewer_id, owner):
+        if owner is None or not self.approver_check(reviewer_id, owner):
 
             self._audit(
                 "approval_denied",
@@ -603,6 +613,94 @@ class EnterpriseRunner:
         )
 
         return view
+
+    def pending_for_reviewer(self, reviewer_id: str, limit: int = 50):
+        """Reports awaiting a decision that this reviewer may
+        decide, newest first."""
+
+        validate_user_id(reviewer_id)
+
+        with self.engine.connect() as connection:
+
+            rows = connection.execute(
+                text(
+                    """
+                    SELECT DISTINCT ON (a.thread_id)
+                           a.thread_id, a.request_id, t.user_id,
+                           t.title, a.event_time
+                    FROM memory.audit_logs a
+                    JOIN memory.conversation_threads t
+                      ON t.thread_id = a.thread_id
+                    LEFT JOIN memory.approval_decisions d
+                      ON d.request_id = a.request_id
+                    WHERE a.event_type = 'approval_requested'
+                      AND d.request_id IS NULL
+                    ORDER BY a.thread_id, a.event_time DESC
+                    """
+                )
+            ).mappings().all()
+
+        found = []
+
+        for row in sorted(rows, key=lambda r: r["event_time"], reverse=True):
+
+            if not self.approver_check(reviewer_id, row["user_id"]):
+                continue
+
+            thread_id = str(row["thread_id"])
+            pending = self._approval_interrupts(self._snapshot(thread_id))
+
+            if pending and pending[0]["request_id"] == str(row["request_id"]):
+
+                found.append({
+                    "thread_id": thread_id,
+                    "owner_id": row["user_id"],
+                    "title": row["title"],
+                    "request_id": pending[0]["request_id"],
+                    "question": pending[0].get("question"),
+                    "requested_at": row["event_time"].isoformat()
+                })
+
+            if len(found) >= limit:
+                break
+
+        return found
+
+    def exports(self, reviewer_id: str, thread_id: str) -> list[dict]:
+        """Approved exports of a thread, for its owner or an
+        allowed reviewer."""
+
+        thread_id = self._require_reviewer(reviewer_id, thread_id)
+
+        with self.engine.connect() as connection:
+
+            rows = connection.execute(
+                text(
+                    """
+                    SELECT e.request_id, e.digest, e.markdown_path,
+                           e.pdf_path, e.exported_at,
+                           d.reviewer_id
+                    FROM memory.report_exports e
+                    JOIN memory.approval_decisions d
+                      ON d.request_id = e.request_id
+                    WHERE e.thread_id = CAST(:t AS UUID)
+                    ORDER BY e.exported_at DESC
+                    """
+                ),
+                {"t": thread_id}
+            ).mappings().all()
+
+        return [
+            {
+                "request_id": str(row["request_id"]),
+                "digest": row["digest"],
+                "markdown_path": row["markdown_path"],
+                "pdf_path": row["pdf_path"],
+                "exported_at": row["exported_at"].isoformat(),
+                "approved_by": row["reviewer_id"]
+            }
+            for row in rows
+        ]
 
     # recovery
 
