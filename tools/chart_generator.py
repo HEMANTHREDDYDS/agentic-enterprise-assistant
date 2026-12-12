@@ -117,7 +117,7 @@ def generate_support_chart(analysis):
     return str(path)
 
 
-def generate_chart(analysis):
+def generate_chart(analysis, suffix=None):
 
     handlers = {
 
@@ -134,7 +134,22 @@ def generate_chart(analysis):
     if analysis_type not in handlers:
         raise ValueError("Unsupported chart type")
 
-    return handlers[analysis_type](analysis)
+    path = Path(handlers[analysis_type](analysis))
+
+    if suffix:
+
+        if not all(c.isalnum() or c in "-_" for c in suffix):
+            raise ValueError("Invalid chart suffix")
+
+        unique = path.with_name(
+            f"{path.stem}_{suffix}{path.suffix}"
+        )
+
+        path.replace(unique)
+
+        path = unique
+
+    return str(path)
 
 
 if __name__ == "__main__":

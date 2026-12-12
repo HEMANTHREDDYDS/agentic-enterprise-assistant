@@ -332,3 +332,121 @@ Example prompts:
   sentence can still pass; reports stay "human review pending".
 - `langchain-mcp-adapters` is installed but not used: explicit
   typed wrappers keep the sync graph and its contracts intact.
+
+## Phase 7: Persistent Memory, Human Approval and Security
+
+Conversations, graph checkpoints and long-term memory are
+stored in a separate PostgreSQL database. Every report needs an
+explicit human approval of the exact reviewed version before it
+is exported.
+
+### What it adds
+
+- **Persistent threads:** LangGraph `PostgresSaver` checkpoints
+  each conversation under a UUID thread id. A thread survives a
+  restart, and a pending approval can be finished from another
+  process.
+- **Multi-turn context:** the last 10 messages (within 4,000
+  characters) and the user's saved preferences and project
+  context are passed to the supervisor as labelled data, so
+  follow-ups like "that segment" are resolved. Preferences
+  affect presentation only and never grant permissions.
+- **Human approval:** a validated report gets a request id and a
+  SHA-256 digest of everything the export depends on (question,
+  report, validation, evidence, chart bytes). The graph then
+  pauses. The reviewer must send back the request id and digest
+  they saw.
+- **Security:** ownership checks on every call, a per-thread
+  advisory lock, unique decision rows (replays fail), digest
+  re-checks before resume and before export, idempotent exports,
+  an append-only audit log, and a restricted `memory_user` role.
+
+### Approval flow
+
+```mermaid
+flowchart LR
+    V[Validation passed] --> P[prepare_approval<br/>request id + SHA-256 digest]
+    P --> H[human_approval<br/>interrupt]
+    H -->|runner: owner or approver,<br/>matching id and digest,<br/>digest recomputed| D{decision}
+    D -->|approved| F[finalise<br/>re-check, export once]
+    D -->|rejected or invalid| S[approval_stop<br/>no export]
+```
+
+### Files
+
+```
+memory/
+  schema.sql          threads, messages, memories, approvals, exports, audit
+  setup.py            python -m memory.setup [--test]  (admin, idempotent)
+  connection.py       memory_user engine + PostgresSaver pool
+  security.py         identity validation, ownership, approver rules
+  conversation.py     threads and bounded history
+  persistent_memory.py  user-scoped long-term memory (pgvector)
+  context_manager.py  per-request context
+  audit.py            append-only audit writer
+  retention.py        python -m memory.retention --days 90 [--apply]
+workflows/
+  approval.py         digest, interrupt node, export checks
+  persistent_runner.py  EnterpriseRunner: ask, approve, recover, memory
+  run_agent.py        persistent CLI; in-memory run_agent/resume_agent
+docs/implementation-status.md   phase-by-phase evidence
+```
+
+### Setup
+
+```bash
+# 1. Add to .env (see .env.example): MEMORY_DB_PASSWORD and
+#    MEMORY_DATABASE_URL for memory_user
+# 2. Create the role, databases, schema, checkpoint tables, grants
+python -m memory.setup
+python -m memory.setup --test     # isolated database for tests
+```
+
+### Run
+
+```bash
+python -m workflows.run_agent               # new thread
+python -m workflows.run_agent <thread_id>   # resume a thread
+```
+
+The CLI shows each draft with its request id and digest, and
+asks to approve, reject or decide later. CLI commands:
+`/remember`, `/prefer`, `/memories`, `/forget <id>`,
+`/history`, `/recover`, `/exit`.
+
+The CLI identity is **development only** (`DEV_USER_ID` or your
+OS user name). It isn't authentication; Phase 9 adds real
+authentication.
+
+### Database roles
+
+| Role | Can | Cannot |
+|---|---|---|
+| `memory_user` | read/write threads, messages, memories; insert decisions, exports, audit; checkpoint tables | update/delete audit, decisions or exports; delete threads; create objects; read any `enterprise_db` table |
+| `enterprise_agent` | SELECT approved business tables/views | anything else |
+| `enterprise_research` | SELECT `enterprise.documents` | anything else |
+
+### Tests
+
+```bash
+python -m pytest tests/test_approval_unit.py -v          # no database
+python -m pytest tests/test_phase7_memory_approval.py -v # needs Postgres
+```
+
+These cover approval, rejection, no export before approval,
+stale and tampered decisions, replayed and concurrent approvals,
+cross-user denial, a configured approver, follow-up context,
+per-request state reset, memory isolation, bounded history,
+audit content, recovery after a crash, a two-process restart,
+and the `memory_user` privileges. They use
+`enterprise_memory_test`, which is cleared at the start of each
+run.
+
+### Limitations
+
+- Development identity only; not production-ready until Phase 9
+  authentication.
+- Owners may approve their own reports; separation of duties is
+  not enforced.
+- Deleting a memory does not remove old checkpoints or audit
+  entries; `memory.retention` handles those.

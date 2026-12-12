@@ -41,6 +41,26 @@ class Settings(BaseSettings):
     MCP_MAX_TOP_K: int = 10
     MCP_LOG_LEVEL: str = "INFO"
 
+    # Phase 7: persistent memory, checkpoints, approval.
+    # Separate database; memory_user cannot read business
+    # data. Empty MEMORY_DATABASE_URL disables persistence.
+    MEMORY_DB_NAME: str = "enterprise_memory"
+    MEMORY_TEST_DB_NAME: str = "enterprise_memory_test"
+    MEMORY_DB_PASSWORD: str = ""
+    MEMORY_DATABASE_URL: str = ""
+    MEMORY_HISTORY_LIMIT: int = 10
+    MEMORY_HISTORY_CHAR_BUDGET: int = 4000
+    MEMORY_TOP_K: int = 3
+    MEMORY_SIMILARITY_THRESHOLD: float = 0.35
+    # Comma-separated user ids allowed to approve any
+    # thread's report; a thread owner may always approve
+    # their own. Identities must come from trusted auth.
+    APPROVER_USER_IDS: str = ""
+    # Development-only CLI identity (never trust in a
+    # service; Phase 9 adds real authentication).
+    DEV_USER_ID: str = ""
+    APPROVAL_LOCK_TIMEOUT_SECONDS: float = 30.0
+
     model_config = SettingsConfigDict(
         env_file=".env",
         extra="ignore"
