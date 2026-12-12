@@ -67,3 +67,268 @@ python -m workflows.run_agent
 ### Run Automated Tests
 
 python -m pytest tests/ -v
+
+## Phase 6: MCP Integration
+
+The LangGraph agents no longer open database connections
+themselves. Every SQL query and document search goes through
+a local **Model Context Protocol (MCP)** server, which owns
+the database credentials, the SQL policy and the retrieval
+logic. Agents only see five typed, read-only tools.
+
+### Why MCP
+
+- **Decoupling:** agents call tools by name and contract; the
+  backend (PostgreSQL, pgvector, embedding model) can change
+  without touching agent code.
+- **One enforcement point:** SQL validation, row limits,
+  timeouts, retrieval bounds and error sanitising live in the
+  server, not in each agent.
+- **Least privilege:** the server connects with two read-only
+  roles; the agent process needs no database access at all
+  for tool calls.
+- **Observability:** each call has a correlation id that
+  appears in the graph state, the client log and the server
+  log.
+
+### Files
+
+```
+mcp_server/
+  server.py        FastMCP server, stdio transport, 5 tools
+  services.py      tool logic (reuses Phase 3-5 code)
+  client.py        AsyncMCPClient + sync MCPClient (retries, timeouts)
+  errors.py        safe error codes and exception mapping
+  observability.py JSON logging to stderr, query fingerprints
+  smoke_test.py    python -m mcp_server.smoke_test
+workflows/
+  mcp_tools.py     ToolGateway used by graph nodes (MCP or direct)
+tests/
+  test_mcp_unit.py         policy, bounds, errors, retries, routing
+  test_mcp_integration.py  live stdio server + PostgreSQL
+  test_mcp_graph_e2e.py    full graph scenarios through MCP
+```
+
+Changed for Phase 6: `workflows/nodes.py`, `workflows/state.py`,
+`workflows/run_agent.py`, `agents/sql_agent.py`,
+`agents/analytics_agent.py`, `agents/validation_agent.py`,
+`tools/sql_executor.py`, `rag/retriever.py`,
+`config/settings.py`, `.env.example`.
+
+### Architecture
+
+```mermaid
+flowchart LR
+    U[User question] --> S[Supervisor]
+    S --> D{Dispatcher}
+    D -->|sql| SQ[SQL Agent]
+    D -->|analytics| AN[Analytics Agent]
+    D -->|research| RS[Research node]
+    SQ & AN & RS --> GW[ToolGateway]
+    GW -->|stdio JSON-RPC| MCP[MCP server<br/>enterprise-data]
+    MCP -->|enterprise_agent<br/>read-only| PG[(PostgreSQL<br/>approved tables/views)]
+    MCP -->|enterprise_research<br/>read-only| VEC[(pgvector<br/>enterprise.documents)]
+    D -->|tasks done| RP[Reporting Agent]
+    RP --> V[Validation Agent]
+    V -->|approved| F[Finalise: PDF + Markdown<br/>human review pending]
+    V -->|rejected, max 3| RP
+    D -->|task failed 3x| X[Failure: honest error]
+```
+
+The MCP server runs as a subprocess of the assistant over
+stdio. It never listens on a network port, and Postgres is
+bound to 127.0.0.1 by `docker-compose.yml`.
+
+### Tools
+
+All tools are annotated `readOnlyHint=true`,
+`destructiveHint=false`, `idempotentHint=true`, and return the
+same envelope:
+
+```json
+{"ok": true, "tool": "...", "correlation_id": "...",
+ "duration_ms": 12.3, "data": {...}, "error": null}
+```
+
+| Tool | Arguments | Returns |
+|---|---|---|
+| `list_tables` | none | approved `enterprise.*` tables and views |
+| `describe_table` | `table_name` (allowlisted) | column name, type, nullable |
+| `execute_readonly_sql` | `query` (one SELECT), `max_rows` 1-500 | `columns`, `records`, `row_count`, `truncated`, `sql` |
+| `search_documents` | `query`, `top_k` 1-10, optional `document_types`, `min_similarity` | chunks with `document_id`, `document_name`, `chunk_index`, `similarity`, `content` |
+| `get_document` | `document_id` | one chunk with provenance |
+
+Similarity is `1 - cosine distance` (pgvector `<=>`, 384-dim
+all-MiniLM-L6-v2 embeddings); higher is more similar.
+Document content is returned flagged `untrusted_content: true`
+and is treated as data, never as instructions.
+
+Errors carry a code, a safe message and a retryable flag, never
+SQL text, database messages, stack traces or credentials:
+
+| Code | Retryable | Meaning |
+|---|---|---|
+| `INVALID_ARGUMENT` | no | argument failed validation |
+| `SQL_REJECTED` | no | query failed the SQL policy |
+| `NOT_FOUND` / `PERMISSION_DENIED` | no | object not approved or not visible |
+| `QUERY_TIMEOUT` | no | statement timeout hit |
+| `QUERY_FAILED` | no | other database error (SQLSTATE only) |
+| `EMBEDDING_FAILED` | no | embedding model error |
+| `DB_UNAVAILABLE` | yes | database connection failed |
+| `MCP_UNAVAILABLE` / `MCP_TIMEOUT` | yes | server not running or not responding |
+
+### How tool authorization is enforced
+
+SQL, in layers (each one holds on its own):
+
+1. **Database role:** `enterprise_agent` has SELECT on the 8
+   approved tables/views only, `default_transaction_read_only
+   = on`, no superuser, no CREATE. Writes fail with SQLSTATE
+   25006, or 42501 even inside `SET TRANSACTION READ WRITE`
+   (see `tests/test_mcp_integration.py`).
+2. **Transaction:** every query runs in `SET TRANSACTION READ
+   ONLY` with `statement_timeout` (`MCP_SQL_TIMEOUT_MS`).
+3. **Parser policy** (sqlglot, PostgreSQL dialect): exactly one
+   SELECT; rejects INSERT/UPDATE/DELETE including writable
+   CTEs, DDL, COPY, SELECT INTO, FOR UPDATE, unqualified or
+   non-`enterprise` tables, and functions outside an allowlist
+   (so no `pg_sleep`, `pg_read_file`, `set_config`, `dblink`).
+   Unparseable SQL is rejected (fails closed).
+4. **Bounds:** the validated query is wrapped as a subquery
+   with `LIMIT max_rows + 1`, so an existing LIMIT cannot
+   raise the cap, and truncation is reported.
+
+Documents: `enterprise_research` has SELECT on
+`enterprise.documents` only. `top_k`, query length and
+`min_similarity` are bounded; `document_types` filters are
+checked against existing types and applied in `WHERE`
+before ranking, with bound parameters.
+
+**Scope:** this is a single-user local demo. There is no
+per-user or per-tenant authorization; every caller can read the
+whole demo corpus and the approved tables. Adding tenants would
+need a tenant column and a filter taken from trusted
+application context, never from model output.
+
+### Graph integration
+
+| Node | Before | Phase 6 |
+|---|---|---|
+| `sql` | `execute_sql` directly | LLM writes SQL, then `execute_readonly_sql` via MCP |
+| `analytics` | `execute_sql` directly | each KPI query via `execute_readonly_sql` |
+| `research` | `retrieve_documents` directly | `search_documents` via MCP |
+| `reporting`, `validation`, `supervisor` | unchanged | unchanged |
+
+- Each node creates a `ToolGateway`, which records every call
+  in `state["tool_calls"]` (tool, status, correlation id,
+  attempts, task id). Session objects never enter graph state.
+- Evidence carries `provenance` (`via`, `tool`,
+  `correlation_id`); document evidence also keeps
+  `document_id`, `chunk_index` and `similarity`.
+- The validation agent now also checks provenance and query
+  scope: every SQL behind the evidence must still pass the
+  policy, `row_count` must match the records, document evidence
+  needs a source, and MCP evidence needs a correlation id.
+- Tool failures go to the existing recovery path: the task
+  retries up to 3 times (the client also retries transient
+  errors up to `MCP_MAX_RETRIES`), then the graph ends in
+  `failure` with no evidence fabricated and no report exported.
+- `MCP_ENABLED=false` restores the Phase 5 direct calls.
+
+### Configuration
+
+Add to `.env` (see `.env.example`; all have safe defaults):
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `MCP_ENABLED` | `true` | graph uses MCP (false: direct calls) |
+| `MCP_TRANSPORT` | `stdio` | only stdio is supported |
+| `MCP_SERVER_MODULE` | `mcp_server.server` | module the client launches |
+| `MCP_TOOL_TIMEOUT_SECONDS` | `60` | per call; the first search loads the embedding model |
+| `MCP_MAX_RETRIES` | `2` | retries for transient errors |
+| `MCP_SQL_MAX_ROWS` | `500` | row cap for `execute_readonly_sql` |
+| `MCP_SQL_TIMEOUT_MS` | `10000` | PostgreSQL statement timeout |
+| `MCP_MAX_TOP_K` | `10` | `search_documents` top_k cap |
+| `MCP_LOG_LEVEL` | `INFO` | JSON log level (stderr) |
+
+The server reuses `AGENT_DATABASE_URL` and
+`RESEARCH_DATABASE_URL`. The admin `DATABASE_URL` is never used
+by the server.
+
+### Database roles (administrator, one time)
+
+`enterprise_agent` is created by
+`python -m database.security`. The research role needs only:
+
+```sql
+CREATE ROLE enterprise_research LOGIN PASSWORD '<password>'
+  NOSUPERUSER NOCREATEDB NOCREATEROLE;
+GRANT CONNECT ON DATABASE enterprise_db TO enterprise_research;
+GRANT USAGE ON SCHEMA enterprise TO enterprise_research;
+GRANT SELECT ON enterprise.documents TO enterprise_research;
+ALTER ROLE enterprise_research SET default_transaction_read_only = on;
+```
+
+### Run
+
+```bash
+source venv/bin/activate
+pip install -r requirements.txt     # mcp, already listed
+
+python -m mcp_server.smoke_test     # server + all 5 tools
+python -m workflows.run_agent       # full assistant via MCP
+python -m mcp_server.server         # server alone, for an MCP client
+```
+
+`run_agent` prints a `TOOL CALLS` section showing which MCP tool
+each task used. Server and client logs are JSON lines on stderr;
+SQL and search text are logged only as a hash and a length.
+
+To use the server from another MCP client (for example Claude
+Desktop), register a stdio server with command
+`<project>/venv/bin/python`, args `["-m", "mcp_server.server"]`
+and working directory `<project>`.
+
+### Tests
+
+```bash
+python -m pytest tests/ -v                          # all
+python -m pytest tests/test_mcp_unit.py -v          # no database needed
+python -m pytest tests/test_mcp_integration.py -v   # needs Postgres
+python -m pytest tests/test_mcp_graph_e2e.py -v     # needs Postgres
+```
+
+The end-to-end tests run the real graph, MCP server and
+database, but replace the LLM with fixed responses so results
+are repeatable. They cover SQL-only, RAG-only, hybrid,
+reporting, a rejected citation, MCP server down, database down,
+and `MCP_ENABLED=false`.
+
+Example prompts:
+
+- How many customers are on each contract type?
+- What is the maximum customer retention discount and who must approve it?
+- Analyse customer churn, identify the highest churn contract type and recommend actions based on company retention policy.
+
+### Troubleshooting
+
+| Symptom | Cause / fix |
+|---|---|
+| `MCP_UNAVAILABLE: MCP server failed to start` | run `python -m mcp_server.server` to see the startup error on stderr |
+| `DB_UNAVAILABLE` | Postgres not running (`docker compose up -d`) or wrong `AGENT_DATABASE_URL` |
+| `password authentication failed for user ...` | role name or password in `.env` does not match the database role |
+| First document search is slow | the embedding model loads on first use; raise `MCP_TOOL_TIMEOUT_SECONDS` if needed |
+| `QUERY_TIMEOUT` | query exceeded `MCP_SQL_TIMEOUT_MS`; prefer the `v_*` views |
+
+### Limitations
+
+- Single-user local demo; no tenant or per-user authorization.
+- The graph is synchronous: `MCPClient` runs the async session
+  on its own thread. Async applications should use
+  `AsyncMCPClient` directly.
+- SQL quality, planning and report accuracy still depend on the
+  local LLM (`qwen2.5:7b`). Validation catches wrong citations,
+  wrong numbers and out-of-scope SQL, but a misread policy
+  sentence can still pass; reports stay "human review pending".
+- `langchain-mcp-adapters` is installed but not used: explicit
+  typed wrappers keep the sync graph and its contracts intact.
