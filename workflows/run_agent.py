@@ -4,6 +4,8 @@ from uuid import uuid4
 
 from pathlib import Path
 
+from mcp_server.client import shutdown_mcp_client
+
 from workflows.graph import enterprise_graph
 
 
@@ -37,7 +39,9 @@ def initial_state(question: str):
 
         "status": "started",
 
-        "final_answer": ""
+        "final_answer": "",
+
+        "tool_calls": []
 
     }
 
@@ -111,7 +115,14 @@ if __name__ == "__main__":
         "\nEnter your business question: "
     )
 
-    result = run_agent(question)
+    try:
+
+        result = run_agent(question)
+
+    finally:
+
+        # Stop the MCP server subprocess cleanly.
+        shutdown_mcp_client()
 
     print("\nFINAL STATUS:")
 
@@ -129,6 +140,17 @@ if __name__ == "__main__":
             indent=2
         )
     )
+
+    print("\nTOOL CALLS:")
+
+    for call in result.get("tool_calls", []):
+
+        print(
+            f"- {call.get('task_id')} "
+            f"{call['tool']} via {call.get('via')} "
+            f"[{call['status']}] "
+            f"correlation_id={call.get('correlation_id')}"
+        )
 
     print("\nGENERATED FILES:")
 

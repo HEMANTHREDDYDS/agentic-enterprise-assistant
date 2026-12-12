@@ -6,11 +6,12 @@ from agents.analytics_agent import AnalyticsAgent
 from agents.reporting_agent import ReportingAgent
 from agents.validation_agent import ValidationAgent
 
-from rag.retriever import retrieve_documents
+from mcp_server.client import MCPToolError
 
 from tools.chart_generator import generate_chart
 from tools.report_generator import generate_report_files
 
+from workflows.mcp_tools import ToolGateway
 from workflows.state import EnterpriseState
 
 
@@ -182,7 +183,8 @@ def dispatcher_node(state: EnterpriseState):
 def complete_task(
     state,
     evidence_updates,
-    charts=None
+    charts=None,
+    tool_calls=None
 ):
 
     current = state["current_task"]
@@ -225,6 +227,11 @@ def complete_task(
             + (charts or [])
         ),
 
+        "tool_calls": (
+            state.get("tool_calls", [])
+            + _task_tool_calls(current, tool_calls)
+        ),
+
         "execution_log": log_event(
             state,
             current["agent"],
@@ -235,7 +242,18 @@ def complete_task(
     }
 
 
-def fail_task(state, error):
+def _task_tool_calls(task, tool_calls):
+
+    return [
+
+        {**call, "task_id": task["task_id"]}
+
+        for call in (tool_calls or [])
+
+    ]
+
+
+def fail_task(state, error, tool_calls=None):
 
     current = state["current_task"]
 
@@ -270,6 +288,29 @@ def fail_task(state, error):
 
     ]
 
+    error_entry = {
+
+        "task_id": current["task_id"],
+
+        "agent": current["agent"],
+
+        "attempt": current["attempts"],
+
+        "error": str(error)
+
+    }
+
+    # Safe MCP error details: code, retryability and the
+    # correlation id that links to the server log.
+    if isinstance(error, MCPToolError):
+
+        error_entry.update({
+            "code": error.code,
+            "retryable": error.retryable,
+            "tool": error.tool,
+            "correlation_id": error.correlation_id
+        })
+
     return {
 
         "plan": plan,
@@ -277,20 +318,13 @@ def fail_task(state, error):
         "current_task": None,
 
         "errors": state.get("errors", []) + [
-
-            {
-
-                "task_id": current["task_id"],
-
-                "agent": current["agent"],
-
-                "attempt": current["attempts"],
-
-                "error": str(error)
-
-            }
-
+            error_entry
         ],
+
+        "tool_calls": (
+            state.get("tool_calls", [])
+            + _task_tool_calls(current, tool_calls)
+        ),
 
         "execution_log": log_event(
 
@@ -306,13 +340,18 @@ def fail_task(state, error):
 
     }
 
+
 def sql_node(state: EnterpriseState):
 
     task = state["current_task"]
 
+    gateway = ToolGateway()
+
     try:
 
-        result = SQLAgent().run(
+        result = SQLAgent(
+            executor=gateway.execute_sql
+        ).run(
             task["instruction"]
         )
 
@@ -324,21 +363,26 @@ def sql_node(state: EnterpriseState):
 
             {
                 f"Q{task_number}": result
-            }
+            },
+
+            tool_calls=gateway.calls
 
         )
 
     except Exception as error:
 
-        return fail_task(state, error)
+        return fail_task(state, error, gateway.calls)
+
 
 def research_node(state: EnterpriseState):
 
     task = state["current_task"]
 
+    gateway = ToolGateway()
+
     try:
 
-        documents = retrieve_documents(
+        documents = gateway.search_documents(
             task["instruction"]
         )
 
@@ -381,30 +425,61 @@ def research_node(state: EnterpriseState):
                     "chunk_index"
                 ),
 
+                "document_id": document.get(
+                    "document_id"
+                ),
+
+                "similarity": document.get(
+                    "similarity"
+                ),
+
+                "provenance": document.get(
+                    "provenance"
+                ),
+
                 "task_id": task["task_id"]
 
             }
 
         return complete_task(
             state,
-            evidence
+            evidence,
+            tool_calls=gateway.calls
         )
 
     except Exception as error:
 
-        return fail_task(state, error)
+        return fail_task(state, error, gateway.calls)
+
 
 def analytics_node(state: EnterpriseState):
 
     task = state["current_task"]
 
+    gateway = ToolGateway()
+
     try:
 
         analysis_type = task["analysis_type"]
 
-        result = AnalyticsAgent().run(
+        result = AnalyticsAgent(
+            executor=gateway.execute_sql
+        ).run(
             analysis_type
         )
+
+        result["provenance"] = {
+
+            "via": "mcp" if gateway.use_mcp else "direct",
+
+            "tool": "execute_readonly_sql",
+
+            "correlation_ids": [
+                call["correlation_id"]
+                for call in gateway.calls
+            ]
+
+        }
 
         charts = []
 
@@ -432,13 +507,16 @@ def analytics_node(state: EnterpriseState):
                 f"A{task_number}": result
             },
 
-            charts=charts
+            charts=charts,
+
+            tool_calls=gateway.calls
 
         )
 
     except Exception as error:
 
-        return fail_task(state, error)
+        return fail_task(state, error, gateway.calls)
+
 
 def reporting_node(state: EnterpriseState):
 
