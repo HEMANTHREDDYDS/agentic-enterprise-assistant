@@ -25,6 +25,8 @@ uvicorn
 streamlit
 requests
 httpx
+pyjwt
+argon2-cffi
 
 pytest
 pytest-asyncio

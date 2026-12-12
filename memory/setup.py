@@ -176,6 +176,14 @@ def apply_schema_and_grants(database: str):
             "memory.report_exports, memory.audit_logs TO {}"
         ),
 
+        # Phase 9: read users; update only login bookkeeping.
+        sql.SQL("GRANT SELECT ON memory.app_users TO {}"),
+
+        sql.SQL(
+            "GRANT UPDATE (failed_logins, locked_until, "
+            "last_login_at) ON memory.app_users TO {}"
+        ),
+
         sql.SQL(
             "GRANT USAGE ON ALL SEQUENCES IN SCHEMA memory TO {}"
         ),

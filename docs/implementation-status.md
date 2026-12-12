@@ -1,6 +1,6 @@
 # Implementation status
 
-Last updated: 2026-12-12, branch `phase-8-databricks-mlflow`.
+Last updated: 2026-12-12, branch `phase-9-api-ui`.
 
 Status values: **complete** (acceptance checks run and
 passing), **partial**, **not started**, **blocked**.
@@ -16,7 +16,8 @@ else is reported, not re-verified.
 | Database | Docker `enterprise_postgres`, `pgvector/pgvector:pg16`, bound to 127.0.0.1 |
 | Key packages | langgraph 1.3.2, langgraph-checkpoint-postgres 3.3.0, mcp 1.30.0, sqlglot 30.40.0, SQLAlchemy 2.1.10, psycopg 3.3.10 |
 | Key packages (Phase 8) | mlflow 3.18.1, scikit-learn 1.9.1 |
-| Test suite | `python -m pytest tests/`: **223 passed**, 0 failed, 0 skipped (2026-12-12) |
+| Key packages (Phase 9) | fastapi 0.167.0, uvicorn 0.56.0, streamlit 1.68.0, pyjwt 2.15.1, argon2-cffi 25.1.0 |
+| Test suite | `python -m pytest tests/`: **262 passed**, 0 failed, 0 skipped (2026-12-12) |
 
 ## Summary
 
@@ -28,9 +29,9 @@ else is reported, not re-verified.
 | 4 Specialist agents | complete | `test_sql_agent.py`, `test_analytics_agent.py`, `test_validation_agent.py` |
 | 5 LangGraph orchestration | complete | `test_graph.py`, `test_supervisor.py` |
 | 6 MCP integration | complete | 105 tests (`test_mcp_*`); graph tool calls traced to MCP server log by correlation id |
-| 7 Memory, approval, security | complete for local single-user scope | 43 tests (`test_phase7_memory_approval.py`, `test_approval_unit.py`) plus live two-process CLI run; **not production-ready** (development identity only) |
+| 7 Memory, approval, security | complete for local single-user scope | 43 tests (`test_phase7_memory_approval.py`, `test_approval_unit.py`) plus live two-process CLI run; development identity in the CLI; the API uses real logins (Phase 9) |
 | 8 Databricks and MLflow | complete for local MLflow scope (your choice); Databricks and sentiment not built | 22 tests (`test_ml_churn.py`); `churn_classifier` v1 champion, held-out ROC AUC 0.837; 5,174 active customers scored; live assistant question answered from the predictions |
-| 9 FastAPI and Streamlit | not started | `backend/` has only `__init__.py`; `frontend/` is empty |
+| 9 FastAPI and Streamlit | complete for local scope | 39 tests (`test_api.py`, `test_frontend.py`); live HTTP run with the real model: login, ask, cross-user 404, approver decision, PDF download, replay 409; Streamlit served. Plain HTTP on 127.0.0.1 only, TLS in Phase 11 |
 | 10 Evaluation and LLMOps | partial | retrieval evaluation only (`evaluation/rag_evaluation.py`) |
 | 11 Docker, Azure, CI/CD | partial | Postgres via docker-compose; `.github/` exists, CI not verified; no app containers |
 | 12 Portfolio | not started | README per phase only |
@@ -179,8 +180,67 @@ You chose local MLflow instead of Databricks.
   live run it said other contract types were "not included",
   when they simply have no high-risk customers.
 
+## Phase 9 detail
+
+### Implemented
+
+- `memory.app_users` (Argon2id hashes, role analyst or
+  approver, active flag, lockout fields), managed only with
+  `python -m backend.users` using the administrator account.
+  `memory_user` can SELECT and update only the
+  login-bookkeeping columns.
+- `backend/auth.py`:
+  - generic login failure messages, and a dummy hash for
+    unknown users so timing gives nothing away
+  - lockout after 5 failures for 15 minutes
+  - 30-minute HS256 JWTs, with role and active status
+    re-read on every request
+  - tokens older than the last password change are refused
+  - the server won't start without a 32+ character secret
+- `backend/main.py`:
+  - FastAPI endpoints for threads, questions, recovery,
+    approvals, exports and memories
+  - the reviewer always comes from the token
+  - strict bodies (unknown fields give 422)
+  - 404 for foreign and missing resources alike
+  - 64 KB body limit, security headers, no stack traces
+  - report downloads limited to the `reports/` folder
+- Runner: pluggable approver rule (database roles in the
+  API), approval queue, export listing. An optional
+  independent-approval mode stops users approving their own
+  reports.
+- `frontend/app.py` (Streamlit), through `frontend/api_client.py`
+  only: login, conversations, a pending report with
+  approve/reject, an approval queue for approvers, PDF/MD
+  downloads, saved memories.
+
+### Live run (2026-12-12, real model, test database, 127.0.0.1)
+
+| Step | Result |
+|---|---|
+| Unauthenticated `/me` | 401 |
+| alice (analyst) asks a churn-risk question | awaiting_approval after 25 s, evidence A2 and Q1 |
+| bob reads alice's thread | 404 |
+| carol (approver) queue | contains alice's report |
+| carol approves | completed; export recorded as approved by carol |
+| alice downloads PDF | 44 KB `%PDF` |
+| repeated approval | 409 |
+| Streamlit | page and health check served |
+
+### Limitations
+
+- Plain HTTP on 127.0.0.1. TLS, a reverse proxy and
+  deployment are Phase 11.
+- Requests are synchronous; there's no job queue or
+  streaming.
+- Local accounts only: no single sign-on or MFA, no refresh
+  tokens, per-account (not per-IP) lockout.
+- No user account exists in `enterprise_memory` yet. Create
+  one with `python -m backend.users create <id> --role ...`.
+
 ## Next action
 
-Phase 9 (FastAPI and Streamlit): an API and a user interface
-with real authentication, replacing the development identity
-from Phase 7.
+Phase 10 (evaluation and LLMOps): extend evaluation beyond
+retrieval to SQL accuracy, report groundedness and
+end-to-end task success, plus tracing and cost and latency
+tracking.

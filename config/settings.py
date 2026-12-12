@@ -74,6 +74,23 @@ class Settings(BaseSettings):
     CHURN_HIGH_RISK_THRESHOLD: float = 0.60
     CHURN_MEDIUM_RISK_THRESHOLD: float = 0.30
 
+    # Phase 9: API authentication. Users live in
+    # memory.app_users and are managed only with
+    # python -m backend.users. The API refuses to start
+    # without a secret of at least 32 characters.
+    AUTH_JWT_SECRET: str = ""
+    AUTH_TOKEN_MINUTES: int = 30
+    AUTH_MAX_FAILED_LOGINS: int = 5
+    AUTH_LOCKOUT_MINUTES: int = 15
+    # When true, a report must be approved by an approver
+    # other than the person who asked for it.
+    AUTH_REQUIRE_INDEPENDENT_APPROVAL: bool = False
+    API_HOST: str = "127.0.0.1"
+    API_PORT: int = 8000
+    API_BASE_URL: str = "http://127.0.0.1:8000"
+    API_MAX_BODY_BYTES: int = 65536
+    API_REQUEST_TIMEOUT_SECONDS: float = 900.0
+
     model_config = SettingsConfigDict(
         env_file=".env",
         extra="ignore"
