@@ -279,9 +279,14 @@ def create_app(database_url: str | None = None) -> FastAPI:
         user: User = Depends(current_user),
         r: EnterpriseRunner = Depends(runner)
     ):
-        return {"pending_approval": _jsonable(
-            r.pending_approval(user.user_id, thread_id)
-        )}
+        pending = r.pending_approval(user.user_id, thread_id)
+
+        return {
+            "pending_approval": _jsonable(pending),
+            "can_decide": bool(pending) and r.can_decide(
+                user.user_id, thread_id
+            ),
+        }
 
     @app.post("/threads/{thread_id}/approval")
     def decide(

@@ -150,6 +150,18 @@ def test_approve_sends_the_displayed_request_and_digest():
     )]
 
 
+def test_no_decision_buttons_when_user_cannot_decide():
+
+    FakeApi.pending_value = {**PENDING, "can_decide": False}
+
+    app = logged_in()
+
+    assert not app.exception
+    assert not [b for b in app.button
+                if b.label in ("Approve and export", "Reject")]
+    assert any("Waiting for an approver" in i.value for i in app.info)
+
+
 # ---------------------------------------------------------------
 # API client
 # ---------------------------------------------------------------
