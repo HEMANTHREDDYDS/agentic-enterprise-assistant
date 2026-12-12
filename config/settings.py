@@ -2,6 +2,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    RESEARCH_DATABASE_URL: str = ""
     POSTGRES_DB: str = "enterprise_db"
 
     POSTGRES_USER: str = "enterprise_user"
