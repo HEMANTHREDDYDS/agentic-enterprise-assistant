@@ -27,3 +27,7 @@ data/raw/*
 
 # Logs
 *.log
+
+reports/*.pdf
+reports/report_*.md
+reports/charts/*.png

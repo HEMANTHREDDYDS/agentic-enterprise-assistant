@@ -31,3 +31,7 @@ pytest-asyncio
 sentence-transformers
 langchain-text-splitters
 pypdf
+
+sqlglot
+matplotlib
+reportlab
