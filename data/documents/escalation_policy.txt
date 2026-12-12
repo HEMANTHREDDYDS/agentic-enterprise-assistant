@@ -1,0 +1,13 @@
+CUSTOMER ESCALATION POLICY
+
+Customers with three or more unresolved
+support tickets require a manual review.
+
+Repeated billing complaints should be
+escalated to the billing operations team.
+
+High-risk churn customers with unresolved
+technical issues should be prioritised.
+
+External customer communications require
+human approval.

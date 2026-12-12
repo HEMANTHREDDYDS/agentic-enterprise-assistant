@@ -1,0 +1,17 @@
+CUSTOMER RETENTION POLICY
+
+Customers with a predicted churn probability
+of 0.70 or higher are classified as high risk.
+
+Customers with probabilities between 0.40
+and 0.70 are classified as medium risk.
+
+Customers below 0.40 are classified as low risk.
+
+High-risk customers should be reviewed by the
+retention team within 48 hours.
+
+Eligible customers may receive a discount of
+up to 15 percent following manager approval.
+
+All retention actions must be documented.

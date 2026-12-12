@@ -1,0 +1,13 @@
+CUSTOMER SUPPORT SERVICE LEVEL AGREEMENT
+
+High-priority tickets require an initial
+response within two hours.
+
+Medium-priority tickets require an initial
+response within eight hours.
+
+Low-priority tickets require an initial
+response within 24 hours.
+
+Unresolved high-priority tickets exceeding
+24 hours must be escalated.

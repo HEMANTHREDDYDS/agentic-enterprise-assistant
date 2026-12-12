@@ -2,6 +2,15 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    POSTGRES_DB: str = "enterprise_db"
+
+    POSTGRES_USER: str = "enterprise_user"
+
+    POSTGRES_PASSWORD: str = ""
+
+    AGENT_DB_PASSWORD: str = ""
+
+    AGENT_DATABASE_URL: str = ""
 
     APP_NAME: str = "Agentic Enterprise Assistant"
     APP_ENV: str = "development"

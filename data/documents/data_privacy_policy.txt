@@ -1,0 +1,15 @@
+ENTERPRISE DATA PRIVACY POLICY
+
+AI agents must use read-only database
+credentials for analytical tasks.
+
+Customer information must not be shared
+with unauthorised third parties.
+
+Sensitive operations require human approval.
+
+AI-generated reports must include relevant
+data sources and supporting evidence.
+
+All agent tool executions should be logged
+for auditing and monitoring.
