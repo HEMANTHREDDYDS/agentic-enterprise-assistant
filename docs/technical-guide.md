@@ -19,6 +19,7 @@ For verified results per phase see
 - [Phase 9: API, web interface and authentication](#phase-9-api-web-interface-and-authentication)
 - [Phase 10: Evaluation and LLMOps](#phase-10-evaluation-and-llmops)
 - [Phase 11: Docker and continuous integration](#phase-11-docker-and-continuous-integration)
+- [Phase 12: Portfolio polish](#phase-12-portfolio-polish)
 
 ## Phase 1: Environment and LLM
 
@@ -788,7 +789,8 @@ python -m pytest tests/test_frontend.py -v  # Streamlit app + client
 ### Limitations
 
 - The servers bind to 127.0.0.1 and speak plain HTTP. Put
-  them behind TLS before exposing them (Phase 11).
+  them behind TLS before exposing them (Phase 11 adds
+  containers, not TLS).
 - Questions run synchronously (about 25 seconds to a few
   minutes per request). There is no job queue or streaming.
 - Users are local accounts; there is no single sign-on or
@@ -910,12 +912,13 @@ python -m pytest tests/test_api.py -v -k metrics
   claims.
 - The schema notes were improved using the same SQL cases
   they are scored on, so the 0.83 may be optimistic.
-- No alerting yet. The quality gate is ready for CI in
-  Phase 11.
-- The embedding model (sentence-transformers) contacts the
-  Hugging Face Hub when it loads, to check for model updates.
-  No project data is sent. It could be pinned offline once
-  the model is cached.
+- No alerting yet. CI runs only the offline tests; run the
+  quality gate locally with `scripts/full_check.sh`
+  (Phase 11).
+- Outside Docker, the embedding model (sentence-transformers)
+  contacts the Hugging Face Hub when it loads, to check for
+  model updates. No project data is sent. The Docker image
+  runs it fully offline (Phase 11).
 
 ## Phase 11: Docker and Continuous Integration
 
@@ -1014,3 +1017,23 @@ scripts/full_check.sh
 - Plain HTTP on 127.0.0.1. Add a TLS reverse proxy before exposing
   the app on a network.
 - No cloud deployment (Azure was left out by choice).
+
+## Phase 12: Portfolio polish
+
+- `README.md` rewritten as the project's front page: what it does,
+  architecture, the web app with real screenshots, how a result is
+  produced, an example report, results, quick start and the phase
+  table.
+- Screenshots in `docs/images/` were taken from a real run with
+  demo users on the test database and the local model (no real
+  user data).
+- [demo.md](demo.md): a 10-minute demo script.
+- Independent-approval fix: with
+  `AUTH_REQUIRE_INDEPENDENT_APPROVAL=true` the person who asked can
+  now read their pending draft and download the approved report;
+  only an approver can decide. The API returns `can_decide`, and the
+  web app hides the Approve and Reject buttons from users who may
+  not use them (tests in `test_api.py` and `test_frontend.py`).
+- Streamlit's developer menu (Deploy) is hidden
+  (`toolbarMode = "minimal"`).
+- GitHub Actions updated to current major versions (Node 24).

@@ -70,6 +70,10 @@ def render_report(pending: dict):
 
 def decision_form(thread_id: str, pending: dict, key: str):
 
+    if not pending.get("can_decide", True):
+        st.info("Waiting for an approver to review this report.")
+        return
+
     reason = st.text_input("Reason (optional)", key=f"reason-{key}",
                            max_chars=1000)
 

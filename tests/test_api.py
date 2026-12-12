@@ -498,6 +498,54 @@ def test_independent_approval_blocks_self_approval(client, monkeypatch):
     assert other.json()["status"] == "completed"
 
 
+def test_independent_approval_owner_can_view_but_not_decide(
+    client, monkeypatch
+):
+
+    monkeypatch.setattr(settings, "AUTH_REQUIRE_INDEPENDENT_APPROVAL", True)
+
+    thread_id, pending, alice = new_pending(client)
+    carol = auth(client, "carol")
+
+    owner_view = client.get(f"/threads/{thread_id}/approval", headers=alice)
+
+    assert owner_view.status_code == 200
+    assert owner_view.json()["pending_approval"]["request_id"] == \
+        pending["request_id"]
+    assert owner_view.json()["can_decide"] is False
+
+    approver_view = client.get(
+        f"/threads/{thread_id}/approval", headers=carol
+    )
+
+    assert approver_view.json()["can_decide"] is True
+
+    # Another analyst still cannot see the thread at all.
+    bob_view = client.get(
+        f"/threads/{thread_id}/approval", headers=auth(client, "bob")
+    )
+
+    assert bob_view.status_code == 404
+
+    assert client.post(
+        f"/threads/{thread_id}/approval",
+        json=decision(pending),
+        headers=alice,
+    ).status_code == 404
+
+    assert client.post(
+        f"/threads/{thread_id}/approval",
+        json=decision(pending),
+        headers=carol,
+    ).json()["status"] == "completed"
+
+    exports = client.get(f"/threads/{thread_id}/exports", headers=alice)
+
+    assert exports.status_code == 200
+    assert len(exports.json()["exports"]) == 1
+    assert exports.json()["exports"][0]["approved_by"] == "carol"
+
+
 def test_stale_and_replayed_decisions_rejected(client):
 
     thread_id, pending, headers = new_pending(client)
