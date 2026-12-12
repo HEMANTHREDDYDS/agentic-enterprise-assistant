@@ -54,3 +54,8 @@ class EnterpriseState(TypedDict, total=False):
     status: str
 
     final_answer: str
+
+    # Phase 6: one record per MCP (or direct) tool call:
+    # tool, status, correlation_id, duration_ms,
+    # attempts, via, task_id. No session objects.
+    tool_calls: list[dict]

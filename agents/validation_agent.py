@@ -8,6 +8,8 @@ from langchain_core.tools import tool
 
 from config.llm import get_llm
 
+from tools.sql_validator import validate_sql
+
 
 class ValidationResult(BaseModel):
 
@@ -224,6 +226,83 @@ class ValidationAgent:
         return issues
 
 
+    def validate_provenance(self, evidence):
+        """Every evidence item must say where it came
+        from, and every SQL behind it must still pass the
+        query-scope policy (approved enterprise tables,
+        single SELECT)."""
+
+        issues = []
+
+        for key, item in evidence.items():
+
+            if not isinstance(item, dict):
+
+                issues.append(
+                    f"{key}: evidence is not an object"
+                )
+
+                continue
+
+            prefix = key[:1]
+
+            if prefix == "S" and not item.get("source"):
+
+                issues.append(
+                    f"{key}: document evidence has "
+                    "no source"
+                )
+
+            if prefix == "Q":
+
+                if not item.get("sql"):
+
+                    issues.append(
+                        f"{key}: SQL evidence has no query"
+                    )
+
+                elif item.get("row_count") != len(
+                    item.get("records", [])
+                ):
+
+                    issues.append(
+                        f"{key}: row_count does not match "
+                        "the returned records"
+                    )
+
+            for sql_field in ("sql", "source_sql"):
+
+                query = item.get(sql_field)
+
+                if not query:
+                    continue
+
+                try:
+
+                    validate_sql(query)
+
+                except Exception:  # noqa: BLE001
+
+                    issues.append(
+                        f"{key}: query is outside the "
+                        "approved scope"
+                    )
+
+            provenance = item.get("provenance") or {}
+
+            if provenance.get("via") == "mcp" and not (
+                provenance.get("correlation_id")
+                or provenance.get("correlation_ids")
+            ):
+
+                issues.append(
+                    f"{key}: MCP evidence has no "
+                    "correlation id"
+                )
+
+        return issues
+
+
     def run(self, report: dict, evidence: dict):
 
         deterministic_issues = (
@@ -233,6 +312,10 @@ class ValidationAgent:
             +
 
             self.validate_citations(report, evidence)
+
+            +
+
+            self.validate_provenance(evidence)
 
         )
 

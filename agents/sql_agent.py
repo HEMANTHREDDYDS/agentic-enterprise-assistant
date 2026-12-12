@@ -57,11 +57,15 @@ Database schema:
 
 class SQLAgent:
 
-    def __init__(self):
+    def __init__(self, executor=None):
 
         self.llm = get_llm().with_structured_output(
             SQLResponse
         )
+
+        # Phase 6: the graph passes an MCP-backed
+        # executor; the default keeps direct execution.
+        self.execute = executor or execute_sql
 
     def run(self, question: str):
 
@@ -80,7 +84,7 @@ class SQLAgent:
                 "The LLM did not generate valid SQL"
             )
 
-        result = execute_sql(response.sql)
+        result = self.execute(response.sql)
 
         result["question"] = question
 

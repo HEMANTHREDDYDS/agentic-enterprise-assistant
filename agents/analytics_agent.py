@@ -7,9 +7,15 @@ from tools.sql_executor import execute_sql
 
 class AnalyticsAgent:
 
+    def __init__(self, executor=None):
+
+        # Phase 6: the graph passes an MCP-backed
+        # executor; the default keeps direct execution.
+        self.execute = executor or execute_sql
+
     def churn_analysis(self):
 
-        result = execute_sql(
+        result = self.execute(
             """
             SELECT
                 contract,
@@ -76,7 +82,7 @@ class AnalyticsAgent:
 
     def revenue_analysis(self):
 
-        result = execute_sql(
+        result = self.execute(
             """
             SELECT
                 revenue_month,
@@ -158,7 +164,7 @@ class AnalyticsAgent:
 
     def support_analysis(self):
 
-        result = execute_sql(
+        result = self.execute(
             """
             SELECT *
             FROM enterprise.v_support_summary
@@ -210,7 +216,7 @@ class AnalyticsAgent:
 
     def escalation_analysis(self):
 
-        result = execute_sql(
+        result = self.execute(
             """
             SELECT
                 customer_id,
@@ -223,7 +229,7 @@ class AnalyticsAgent:
             """
         )
 
-        count_result = execute_sql(
+        count_result = self.execute(
             """
             SELECT COUNT(*) AS total
             FROM enterprise.v_customer_360

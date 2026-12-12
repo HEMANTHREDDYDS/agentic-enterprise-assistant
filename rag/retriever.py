@@ -4,7 +4,10 @@ from database.research_connection import (
     research_engine
 )
 
-from rag.embeddings import generate_embedding
+from rag.embeddings import (
+    EMBEDDING_DIMENSION,
+    generate_embedding
+)
 
 
 def retrieve_documents(
@@ -13,7 +16,9 @@ def retrieve_documents(
 
     top_k: int = 5,
 
-    min_similarity: float = 0.25
+    min_similarity: float = 0.25,
+
+    document_types: list[str] | None = None
 
 ):
 
@@ -29,8 +34,31 @@ def retrieve_documents(
 
     query_embedding = generate_embedding(query)
 
+    if len(query_embedding) != EMBEDDING_DIMENSION:
+
+        raise ValueError(
+            "Unexpected embedding dimension: "
+            f"{len(query_embedding)}"
+        )
+
+    # Filters are applied in WHERE, before ranking,
+    # and bound as parameters.
+    type_filter = ""
+
+    parameters = {}
+
+    if document_types:
+
+        type_filter = (
+            "AND document_type = ANY(:document_types)"
+        )
+
+        parameters["document_types"] = list(
+            document_types
+        )
+
     statement = text(
-        """
+        f"""
         SELECT
 
             document_id,
@@ -51,6 +79,8 @@ def retrieve_documents(
         FROM enterprise.documents
 
         WHERE embedding IS NOT NULL
+
+        {type_filter}
 
         ORDER BY
 
@@ -73,7 +103,9 @@ def retrieve_documents(
                     str(query_embedding),
 
                 "top_k":
-                    top_k
+                    top_k,
+
+                **parameters
 
             }
 

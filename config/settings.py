@@ -28,6 +28,19 @@ class Settings(BaseSettings):
 
     DATABASE_URL: str = ""
 
+    # Phase 6: MCP integration. The graph reaches the
+    # database and documents only through the local
+    # MCP server when MCP_ENABLED is true.
+    MCP_ENABLED: bool = True
+    MCP_TRANSPORT: str = "stdio"
+    MCP_SERVER_MODULE: str = "mcp_server.server"
+    MCP_TOOL_TIMEOUT_SECONDS: float = 60.0
+    MCP_MAX_RETRIES: int = 2
+    MCP_SQL_MAX_ROWS: int = 500
+    MCP_SQL_TIMEOUT_MS: int = 10000
+    MCP_MAX_TOP_K: int = 10
+    MCP_LOG_LEVEL: str = "INFO"
+
     model_config = SettingsConfigDict(
         env_file=".env",
         extra="ignore"
