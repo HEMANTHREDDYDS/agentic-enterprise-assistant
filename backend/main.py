@@ -348,6 +348,21 @@ def create_app(database_url: str | None = None) -> FastAPI:
 
         raise AccessDenied("Unknown export")
 
+    # ---------------- operations ----------------
+
+    @app.get("/ops/metrics")
+    def ops_metrics(
+        days: int = 7,
+        user: User = Depends(current_user),
+        r: EnterpriseRunner = Depends(runner)
+    ):
+        # Operational data covers every user's runs, so only
+        # approvers may read it.
+        if user.role != "approver":
+            return _error(403, "FORBIDDEN", "Approver role required")
+
+        return _jsonable(r.metrics_summary(days))
+
     # ---------------- long-term memory ----------------
 
     @app.get("/memories")

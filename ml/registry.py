@@ -26,7 +26,11 @@ def tracking_uri() -> str:
     return f"sqlite:///{DEFAULT_STORE / 'mlflow.db'}"
 
 
-def configure(uri: str | None = None, artifact_root: Path | None = None):
+def configure(
+    uri: str | None = None,
+    artifact_root: Path | None = None,
+    experiment: str = EXPERIMENT_NAME,
+):
     """Point MLflow at the store and return (client, experiment_id)."""
 
     uri = uri or tracking_uri()
@@ -39,12 +43,13 @@ def configure(uri: str | None = None, artifact_root: Path | None = None):
 
     client = MlflowClient(tracking_uri=uri, registry_uri=uri)
 
-    experiment = client.get_experiment_by_name(EXPERIMENT_NAME)
+    name = experiment
+    experiment = client.get_experiment_by_name(name)
 
     if experiment is None:
         artifact_root.mkdir(parents=True, exist_ok=True)
         experiment_id = client.create_experiment(
-            EXPERIMENT_NAME,
+            name,
             artifact_location=artifact_root.resolve().as_uri(),
         )
     else:
