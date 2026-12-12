@@ -12,6 +12,9 @@ graph TD;
 	analytics(analytics)
 	reporting(reporting)
 	validation(validation)
+	prepare_approval(prepare_approval)
+	human_approval(human_approval)
+	approval_stop(approval_stop)
 	finalise(finalise)
 	failure(failure)
 	__end__([<p>__end__</p>]):::last
@@ -22,6 +25,9 @@ graph TD;
 	dispatcher -.-> reporting;
 	dispatcher -.-> research;
 	dispatcher -.-> sql;
+	human_approval -.-> approval_stop;
+	human_approval -.-> finalise;
+	prepare_approval --> human_approval;
 	reporting -.-> failure;
 	reporting -.-> validation;
 	research --> dispatcher;
@@ -30,8 +36,9 @@ graph TD;
 	supervisor -.-> dispatcher;
 	supervisor -.-> failure;
 	validation -.-> failure;
-	validation -.-> finalise;
+	validation -.-> prepare_approval;
 	validation -.-> reporting;
+	approval_stop --> __end__;
 	failure --> __end__;
 	finalise --> __end__;
 	reporting -.-> reporting;

@@ -1,3 +1,6 @@
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.types import Command
+
 from workflows.graph import build_graph
 
 from workflows.run_agent import initial_state
@@ -116,7 +119,7 @@ def test_unsupported_request(monkeypatch):
 
         "workflows.nodes.SupervisorAgent.run",
 
-        lambda self, question: {
+        lambda self, question, context="": {
 
             "supported": False,
 
@@ -149,7 +152,7 @@ def test_end_to_end_mocked(monkeypatch):
 
         "workflows.nodes.SupervisorAgent.run",
 
-        lambda self, question: {
+        lambda self, question, context="": {
 
             "supported": True,
 
@@ -179,7 +182,7 @@ def test_end_to_end_mocked(monkeypatch):
 
         "workflows.nodes.generate_chart",
 
-        lambda analysis: "mock_chart.png"
+        lambda analysis, suffix=None: "mock_chart.png"
 
     )
 
@@ -220,13 +223,39 @@ def test_end_to_end_mocked(monkeypatch):
 
     )
 
-    graph = build_graph()
+    # Phase 7: approval needs a checkpointer and an
+    # explicit reviewer decision before export.
+    graph = build_graph(checkpointer=InMemorySaver())
+
+    config = {
+        "configurable": {"thread_id": "test-thread"},
+        "recursion_limit": 60
+    }
 
     result = graph.invoke(
 
         initial_state("Analyse churn"),
 
-        config={"recursion_limit": 60}
+        config=config
+
+    )
+
+    assert result["status"] == "awaiting_approval"
+
+    assert result["files"] == {}
+
+    pending = result["__interrupt__"][0].value
+
+    result = graph.invoke(
+
+        Command(resume={
+            "request_id": pending["request_id"],
+            "digest": pending["digest"],
+            "decision": "approved",
+            "reviewer_id": "test-reviewer"
+        }),
+
+        config=config
 
     )
 

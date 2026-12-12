@@ -59,3 +59,14 @@ class EnterpriseState(TypedDict, total=False):
     # tool, status, correlation_id, duration_ms,
     # attempts, via, task_id. No session objects.
     tool_calls: list[dict]
+
+    # Phase 7: per-request identity and approval.
+    thread_id: str
+
+    run_id: str
+
+    conversation_context: str
+
+    approval: dict
+
+    approval_decision: dict

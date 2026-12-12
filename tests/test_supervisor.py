@@ -125,4 +125,6 @@ def test_validation_success():
 
     }
 
-    assert route_validation(state) == "finalise"
+    # Phase 7: validated reports go to human approval
+    # before any export.
+    assert route_validation(state) == "prepare_approval"

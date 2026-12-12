@@ -56,7 +56,8 @@ def route_validation(state: EnterpriseState):
 
     if state["status"] == "validated":
 
-        return "finalise"
+        # Phase 7: a human approves before any export.
+        return "prepare_approval"
 
     if state["report_attempts"] < MAX_REPORT_ATTEMPTS:
 
