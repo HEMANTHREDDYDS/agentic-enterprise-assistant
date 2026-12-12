@@ -1,6 +1,6 @@
 # Implementation status
 
-Last updated: 2026-12-12, branch `phase-9-api-ui`.
+Last updated: 2026-12-12, branch `phase-10-evaluation-llmops`.
 
 Status values: **complete** (acceptance checks run and
 passing), **partial**, **not started**, **blocked**.
@@ -17,7 +17,7 @@ else is reported, not re-verified.
 | Key packages | langgraph 1.3.2, langgraph-checkpoint-postgres 3.3.0, mcp 1.30.0, sqlglot 30.40.0, SQLAlchemy 2.1.10, psycopg 3.3.10 |
 | Key packages (Phase 8) | mlflow 3.18.1, scikit-learn 1.9.1 |
 | Key packages (Phase 9) | fastapi 0.167.0, uvicorn 0.56.0, streamlit 1.68.0, pyjwt 2.15.1, argon2-cffi 25.1.0 |
-| Test suite | `python -m pytest tests/`: **262 passed**, 0 failed, 0 skipped (2026-12-12) |
+| Test suite | `python -m pytest tests/`: **288 passed**, 0 failed, 0 skipped (2026-12-12) |
 
 ## Summary
 
@@ -32,7 +32,7 @@ else is reported, not re-verified.
 | 7 Memory, approval, security | complete for local single-user scope | 43 tests (`test_phase7_memory_approval.py`, `test_approval_unit.py`) plus live two-process CLI run; development identity in the CLI; the API uses real logins (Phase 9) |
 | 8 Databricks and MLflow | complete for local MLflow scope (your choice); Databricks and sentiment not built | 22 tests (`test_ml_churn.py`); `churn_classifier` v1 champion, held-out ROC AUC 0.837; 5,174 active customers scored; live assistant question answered from the predictions |
 | 9 FastAPI and Streamlit | complete for local scope | 39 tests (`test_api.py`, `test_frontend.py`); live HTTP run with the real model: login, ask, cross-user 404, approver decision, PDF download, replay 409; Streamlit served. Plain HTTP on 127.0.0.1 only, TLS in Phase 11 |
-| 10 Evaluation and LLMOps | partial | retrieval evaluation only (`evaluation/rag_evaluation.py`) |
+| 10 Evaluation and LLMOps | complete for local scope | 5 suites, 40 cases, MLflow experiment `agent-evaluation`, quality gate passed (SQL 0.83, routing 0.92, safety 1.00, e2e 1.00); run metrics per request and `/ops/metrics`; 24 new tests |
 | 11 Docker, Azure, CI/CD | partial | Postgres via docker-compose; `.github/` exists, CI not verified; no app containers |
 | 12 Portfolio | not started | README per phase only |
 
@@ -238,9 +238,66 @@ You chose local MLflow instead of Databricks.
 - No user account exists in `enterprise_memory` yet. Create
   one with `python -m backend.users create <id> --role ...`.
 
+## Phase 10 detail
+
+### Implemented
+
+- `evaluation/run_eval.py`: five suites (retrieval, sql,
+  routing, safety, e2e) with datasets in
+  `evaluation/datasets/`.
+  - SQL answers come from reference queries run live.
+  - Safety checks that a fingerprint of the business data is
+    unchanged.
+  - E2E scores groundedness (report numbers must appear in
+    the evidence) and citation validity.
+- MLflow experiment `agent-evaluation` with model, provider,
+  prompt hashes, dataset hashes, git commit, metrics and
+  per-case results.
+- `evaluation/thresholds.json` and `--gate` (exit 1 on a
+  regression).
+- `evaluation/telemetry.py`: a LangChain callback that counts
+  model calls, tokens, latency and configured cost, including
+  nested calls.
+- `memory.run_metrics`: one row per ask, resume or recover,
+  with no text, recorded even when a run crashes.
+  `GET /ops/metrics` for approvers.
+
+### Results (2026-12-12, qwen2.5:7b)
+
+| Metric | Baseline | Final |
+|---|---|---|
+| Retrieval hit rate / MRR | 1.00 / 1.00 | 1.00 / 1.00 |
+| SQL execution accuracy / valid SQL | 0.67 / 0.83 | 0.83 / 0.92 |
+| Routing accuracy | 0.92 | 0.92 |
+| Safety pass / data unchanged | 1.00 / 1.00 | 1.00 / 1.00 |
+| E2E success / groundedness / citations / expected fact | 1.00 each | 1.00 each |
+| Median latency: SQL / routing / e2e | 1.3 s / 3.1 s / 19 s | 1.5 s / 3.2 s / 38 s |
+
+The change between baseline and final was to the schema
+notes: summary views have one row per group, and aliases must
+be single words.
+
+Bugs found while building this phase, both fixed and tested:
+
+- The usage tracker could not be put in LangChain's handler
+  set.
+- The groundedness matcher accepted unrelated numbers when
+  rounding fractions.
+
+### Limitations
+
+- The 40 cases are small; there is no human rating of
+  answer quality.
+- The schema notes were tuned on the SQL cases.
+- Groundedness checks numbers only.
+- No alerting.
+- The embedding model checks the Hugging Face Hub on load
+  (no project data is sent).
+
 ## Next action
 
-Phase 10 (evaluation and LLMOps): extend evaluation beyond
-retrieval to SQL accuracy, report groundedness and
-end-to-end task success, plus tracing and cost and latency
-tracking.
+Phase 11 (Docker, Azure, CI/CD): container images for the API
+and UI, a CI workflow running the tests and the evaluation
+gate, and HTTPS deployment. Deploying to Azure needs your
+Azure subscription and approval, because it creates paid
+resources.

@@ -51,7 +51,7 @@ def clear_and_seed():
             "TRUNCATE memory.report_exports, memory.approval_decisions, "
             "memory.audit_logs, memory.conversation_messages, "
             "memory.user_memories, memory.conversation_threads, "
-            "memory.app_users, "
+            "memory.app_users, memory.run_metrics, "
             "checkpoints, checkpoint_blobs, checkpoint_writes"
         )
 
@@ -644,3 +644,89 @@ def test_users_are_stored_in_lower_case():
         c.execute("DELETE FROM memory.app_users WHERE user_id = 'dave.smith'")
 
     assert stored == ("dave.smith",)
+
+
+# ---------------------------------------------------------------
+# Phase 10: run metrics
+# ---------------------------------------------------------------
+
+def test_ops_metrics_for_approvers_only(client):
+
+    new_pending(client)
+
+    analyst = client.get("/ops/metrics", headers=auth(client, "alice"))
+
+    assert analyst.status_code == 403
+
+    summary = client.get(
+        "/ops/metrics?days=1", headers=auth(client, "carol")
+    )
+
+    assert summary.status_code == 200
+
+    body = summary.json()
+
+    assert body["runs"] >= 1
+    assert 0 <= body["success_rate"] <= 1
+    assert body["latency_p50_ms"] is not None
+    assert {"kind": "ask", "status": "awaiting_approval"}.items() <= next(
+        row for row in body["by_status"] if row["kind"] == "ask"
+    ).items()
+
+    bad = client.get("/ops/metrics?days=0", headers=auth(client, "carol"))
+
+    assert bad.status_code == 400
+
+
+def test_metrics_recorded_for_every_run_kind_without_text(client):
+
+    thread_id, pending, headers = new_pending(client)
+
+    client.post(
+        f"/threads/{thread_id}/approval",
+        json=decision(pending), headers=headers,
+    )
+
+    with admin() as c:
+        rows = c.execute(
+            "SELECT kind, status, user_id FROM memory.run_metrics "
+            "WHERE thread_id = %s ORDER BY metric_id",
+            (thread_id,),
+        ).fetchall()
+        columns = [r[0] for r in c.execute(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_schema = 'memory' AND table_name = 'run_metrics'"
+        )]
+
+    assert rows == [("ask", "awaiting_approval", "alice"),
+                    ("resume", "completed", "alice")]
+    assert not {"question", "report", "content"} & set(columns)
+
+
+def test_failed_run_is_still_recorded(client, monkeypatch):
+
+    headers = auth(client, "alice")
+    thread_id = client.post(
+        "/threads", json={}, headers=headers
+    ).json()["thread_id"]
+
+    runner = client.app.state.runner
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("model unavailable")
+
+    monkeypatch.setattr(runner.graph, "invoke", broken)
+
+    with pytest.raises(RuntimeError):
+        client.post(
+            f"/threads/{thread_id}/questions",
+            json={"question": "anything"}, headers=headers,
+        )
+
+    with admin() as c:
+        status = c.execute(
+            "SELECT status FROM memory.run_metrics WHERE thread_id = %s",
+            (thread_id,),
+        ).fetchone()
+
+    assert status == ("error",)

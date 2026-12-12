@@ -170,6 +170,14 @@ def evaluate():
         "seconds"
     )
 
+    return {
+        "hit_rate_at_3": sum(hits) / len(hits),
+        "recall_at_3": sum(recalls) / len(recalls),
+        "mrr": sum(reciprocal_ranks) / len(reciprocal_ranks),
+        "avg_latency_s": sum(latencies) / len(latencies),
+        "cases": len(EVALUATION_DATA),
+    }
+
 
 if __name__ == "__main__":
 
