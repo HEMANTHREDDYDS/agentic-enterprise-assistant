@@ -59,6 +59,10 @@ How to decide:
   section numbers or finer-grained citations.
 - Do not list wording, style or completeness
   suggestions as issues.
+- A limitation that says some information is
+  missing from the evidence, or that a result is
+  uncertain, is not an unsupported claim. List it
+  only if the evidence contradicts it.
 - If you find no real error, set approved to
   true and return empty lists.
 
@@ -340,10 +344,21 @@ class ValidationAgent:
 
         chain = VALIDATION_PROMPT | llm
 
+        # The reviewer checks the report's claims. Limitations
+        # describe what the evidence does not cover, so they are
+        # left out: a small model kept rejecting statements such
+        # as "the policy does not specify X" as unsupported. The
+        # code checks above still cover the whole report.
+        claims = {
+            key: value
+            for key, value in report.items()
+            if key != "limitations"
+        }
+
         review = chain.invoke({
 
             "report": json.dumps(
-                report,
+                claims,
                 default=str
             ),
 

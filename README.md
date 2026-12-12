@@ -10,6 +10,21 @@ It runs fully on a laptop. The language model (Ollama,
 `qwen2.5:7b`), the database and the ML tracking are all local, so
 no company data is sent to an outside AI service.
 
+## The problem
+
+Business teams ask questions like "who is likely to leave, and
+what does our policy say we should do?". The answer sits in
+several places at once: customer records in a database, rules in
+policy documents, and risk scores from a machine learning model.
+Pulling it together by hand is slow, and a chatbot that answers
+straight from an LLM can invent numbers or be talked into
+changing data.
+
+This project answers such questions with a team of specialised
+AI agents that read data only through checked, read-only tools,
+cite every source, have their numbers checked automatically, and
+cannot publish a report until a person approves it.
+
 ## What it does
 
 Ask a question in plain English, for example:
@@ -27,7 +42,8 @@ that segment?"*
 3. The **research agent** finds the relevant policy text (RAG).
 4. The **analytics agent** calculates the KPIs and charts.
 5. The **reporting agent** writes the report, and the
-   **validation agent** checks every number against the evidence.
+   **validation agent** checks the numbers and citations against
+   the evidence.
 6. The report is **paused for human approval**. Only after an
    authorised reviewer approves the exact version they saw is it
    exported to PDF and Markdown.
@@ -117,8 +133,61 @@ flowchart TB
 | Agents | Plans the work, gets the data, writes and checks the report, waits for approval | `agents/`, `workflows/graph.py` |
 | Data and models | Read-only tools over the business data and documents; local LLM; churn model | `mcp_server/`, `database/`, `rag/`, `ml/` |
 
-The full LangGraph workflow (every node and route) is shown in
-the [technical guide](docs/technical-guide.md#phase-5-langgraph-orchestration).
+### Workflow graph
+
+The LangGraph workflow, generated from the code by
+`python -m workflows.visualise_graph` (solid lines are fixed
+steps, dotted lines are decisions):
+
+<details>
+<summary>Show the full graph</summary>
+
+```mermaid
+graph TD;
+	__start__([<p>__start__</p>]):::first
+	supervisor(supervisor)
+	dispatcher(dispatcher)
+	sql(sql)
+	research(research)
+	analytics(analytics)
+	reporting(reporting)
+	validation(validation)
+	prepare_approval(prepare_approval)
+	human_approval(human_approval)
+	approval_stop(approval_stop)
+	finalise(finalise)
+	failure(failure)
+	__end__([<p>__end__</p>]):::last
+	__start__ --> supervisor;
+	analytics --> dispatcher;
+	dispatcher -.-> analytics;
+	dispatcher -.-> failure;
+	dispatcher -.-> reporting;
+	dispatcher -.-> research;
+	dispatcher -.-> sql;
+	human_approval -.-> approval_stop;
+	human_approval -.-> finalise;
+	prepare_approval --> human_approval;
+	reporting -.-> failure;
+	reporting -.-> validation;
+	research --> dispatcher;
+	sql --> dispatcher;
+	supervisor -. &nbsp;end&nbsp; .-> __end__;
+	supervisor -.-> dispatcher;
+	supervisor -.-> failure;
+	validation -.-> failure;
+	validation -.-> prepare_approval;
+	validation -.-> reporting;
+	approval_stop --> __end__;
+	failure --> __end__;
+	finalise --> __end__;
+	reporting -.-> reporting;
+	classDef default fill:#f2f0ff,line-height:1.2
+	classDef first fill-opacity:0
+	classDef last fill:#bfb6fc
+```
+
+</details>
 
 ## User interface
 
@@ -157,7 +226,9 @@ Setting `AUTH_REQUIRE_INDEPENDENT_APPROVAL=true` requires an
 approver other than the person who asked; the person who asked
 can still read the draft and download the approved report.
 
-For a step-by-step demo script, see [docs/demo.md](docs/demo.md).
+For a step-by-step demo script, see [docs/demo.md](docs/demo.md);
+for design trade-offs and interview notes, see
+[docs/interview-guide.md](docs/interview-guide.md).
 
 The same functions are available as a REST API; its interactive
 documentation is at http://127.0.0.1:8000/docs.
@@ -184,7 +255,7 @@ sequenceDiagram
     T->>M: SQL query (checked first) / document search
     M-->>T: Rows and policy text, with source ids
     T->>RV: Data, KPIs and chart
-    RV->>RV: Write report, check every number against the evidence
+    RV->>RV: Write report, check numbers and citations against the evidence
     RV-->>A: Draft report + request id + SHA-256 digest (run pauses)
     A-->>W: Show the draft
     H->>A: Approve (request id + digest they saw)
@@ -208,9 +279,11 @@ Step by step:
 3. **Analyse.** The analytics agent calculates KPIs with ordinary
    Python code (not the LLM) and draws the chart.
 4. **Write and check.** The reporting agent writes the report from
-   that evidence only. The validation agent checks that every
-   number in the report appears in the evidence and that every
-   citation exists. If the check fails, the report is rewritten (a
+   that evidence only. The validation agent first runs code
+   checks: it recomputes key figures (customer counts, churn and
+   resolution rates) and checks that every citation points to real
+   evidence with a known source. An LLM reviewer then compares the
+   report's claims and numbers with the evidence. If a check fails, the report is rewritten (a
    limited number of times) or the run stops with an error.
 5. **Approve.** The run pauses. The draft gets a request id and a
    SHA-256 digest of everything in it. The reviewer must send back
@@ -262,7 +335,7 @@ Measured on a laptop with `qwen2.5:7b` (2026-12-12):
 | Harmful requests blocked, data unchanged | 6 / 6 |
 | End-to-end reports: success, groundedness, citations | 1.00 / 1.00 / 1.00 |
 | Churn model, held-out ROC AUC | 0.837 |
-| Automated tests | 291 passed (168 run on every pull request) |
+| Automated tests | 293 passed (170 run on every pull request) |
 
 The evaluation sets are small, so treat these as regression
 checks rather than precise quality estimates. Details are in
@@ -281,9 +354,19 @@ checks rather than precise quality estimates. Details are in
 | Reports | matplotlib, ReportLab |
 | Testing and ops | pytest, MLflow evaluation runs, Docker, Docker Compose, GitHub Actions, gitleaks |
 
-## Quick start
+## Prerequisites
 
-You need Python 3.11, Docker and [Ollama](https://ollama.com).
+| Need | Version used | Notes |
+|---|---|---|
+| macOS or Linux | macOS 27 | Linux and Windows (WSL2) are untested |
+| Python | 3.11 | |
+| Docker | Engine 29 | runs PostgreSQL 16 + pgvector |
+| Ollama | current | `ollama pull qwen2.5:7b` (about 5 GB) |
+| Memory | 16 GB RAM recommended | the 7B model needs about 5 GB |
+
+No cloud account or paid API is needed.
+
+## Quick start
 
 ```bash
 git clone https://github.com/HEMANTHREDDYDS/agentic-enterprise-assistant.git
@@ -296,19 +379,36 @@ cp .env.example .env        # then fill in your own passwords and secret
 docker compose up -d postgres
 ```
 
-Load the data and create the database roles (one time). The
-customer file `data/raw/customer_churn.csv` (7,043 rows) is not
-included in the repository; see
-[Phase 2](docs/technical-guide.md#phase-2-postgresql-enterprise-database)
-for the full steps.
+### Database setup (one time)
+
+The schema files and setup commands are idempotent, so they are
+safe to run again.
 
 ```bash
-python -m database.ingest_customers
-python -m database.generate_enterprise_data
-python -m database.security
-python -m rag.ingestion          # load policy documents
-python -m memory.setup           # memory, approval and user tables
+set -a; source .env; set +a
+# 1. Business tables and views
+docker exec -i enterprise_postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" < database/schema.sql
+
+# 2. Data (download the customer CSV first; see "Data sources" below)
+python -m database.ingest_customers          # 7,043 customers
+python -m database.generate_enterprise_data  # synthetic sales and tickets
+python -m database.validate_data
+
+# 3. Read-only database roles for the agents
+python -m database.security                  # enterprise_agent (SQL tools)
+#    enterprise_research (document tools): SQL in docs/technical-guide.md, Phase 6
+
+# 4. Policy documents -> embeddings in pgvector
+python -m rag.ingestion
+
+# 5. Memory, approvals, users and checkpoints (separate database)
+python -m memory.setup
+python -m memory.setup --test                # isolated database for the tests
+
+# 6. Churn model: views, training (MLflow), scoring
 python -m ml.setup_db && python -m ml.train_churn && python -m ml.score_customers
+
+# 7. A first user
 python -m backend.users create alice --role approver --generate
 ```
 
@@ -334,6 +434,18 @@ The web app is then at http://localhost:8501. Ports are bound to
 Stop them with `docker compose --profile app down`. See
 [Phase 11](docs/technical-guide.md#phase-11-docker-and-continuous-integration)
 for details.
+
+## Data sources and licences
+
+| Data | Source | In this repository? |
+|---|---|---|
+| Customers (7,043 rows, `data/raw/customer_churn.csv`) | IBM's public "Telco Customer Churn" sample dataset, also published on Kaggle | No. Download it yourself and check its terms of use. |
+| Sales (50,000) and support tickets (15,000) | Generated by `database/generate_enterprise_data.py` (fixed random seed) | Generated locally |
+| Policy documents (`data/documents/*.txt`) | Written for this project; fictional company rules | Yes |
+| Churn predictions | Produced by this project's model | Generated locally |
+
+No real customer or company data is used. Sales and support
+figures are synthetic and are labelled as such in reports.
 
 ## Tests and evaluation
 
@@ -400,6 +512,22 @@ The project was built in 12 phases. Each phase is explained in the
   the Docker image.
 - Containers run as a non-root user with a read-only file system.
 - Every pull request is scanned for secrets in CI.
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| `Connection refused` to Ollama | Start it with `ollama serve`, then check `curl http://127.0.0.1:11434/api/tags`. |
+| Database connection errors | `docker compose up -d postgres` and wait for `docker ps` to show `healthy`. |
+| Web app says "Invalid user id or password" | User ids are lower case. Reset with `python -m backend.users password <user> --generate`. After 5 failed tries the account is locked for 15 minutes. |
+| `MCP_UNAVAILABLE` in an answer | The tool server could not start or reach the database. Check `AGENT_DATABASE_URL` and `RESEARCH_DATABASE_URL` in `.env`, then run `python -m mcp_server.smoke_test`. |
+| "Workflow terminated safely" | A step failed its checks (for example, the report did not pass validation three times). Rephrase the question or ask a narrower one; nothing was exported. |
+| A question takes minutes | Normal for a 7B model on a laptop. The first question also loads the embedding model. |
+| Docker app can't reach Ollama | Ollama must listen on the host; the containers use `host.docker.internal:11434`. |
+| Port 8000 or 8501 already in use | Stop the other process, or set `API_PORT` (local) or `API_HOST_PORT` / `UI_HOST_PORT` (Docker). |
+
+More detail per component is in the
+[technical guide](docs/technical-guide.md).
 
 ## Limitations
 

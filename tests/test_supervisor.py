@@ -168,3 +168,50 @@ def test_stray_analysis_type_on_sql_task_is_dropped():
     assert [
         (t["agent"], t["analysis_type"]) for t in result["plan"]
     ] == [("sql", "none"), ("analytics", "churn")]
+
+
+def test_analysis_type_label_is_removed_from_instructions():
+
+    # Phase 12: the planner copied "Use the analysis_type none."
+    # into a SQL instruction; the SQL agent then filtered on a
+    # non-existent analysis_type column (SQLSTATE 42703).
+    from langchain_core.runnables import RunnableLambda
+
+    from agents.supervisor import (
+        PlannedTask,
+        SupervisorAgent,
+        TaskPlan,
+        clean_instruction,
+    )
+
+    assert clean_instruction(
+        "Retrieve high-risk customers using the churn risk "
+        "predictions. Use the analysis_type none."
+    ) == "Retrieve high-risk customers using the churn risk predictions."
+    assert clean_instruction(
+        "Analyze churn by contract. Use the churn analysis type."
+    ) == "Analyze churn by contract."
+    assert clean_instruction("Count customers by contract") == \
+        "Count customers by contract"
+    # never leaves an empty instruction
+    assert clean_instruction("Use analysis type churn") == \
+        "Use analysis type churn"
+
+    plan = TaskPlan(
+        supported=True,
+        reason="ok",
+        tasks=[
+            PlannedTask(
+                agent="sql",
+                instruction="Count high-risk customers. "
+                            "Use the analysis_type none.",
+            ),
+        ],
+    )
+
+    agent = SupervisorAgent.__new__(SupervisorAgent)
+    agent.llm = RunnableLambda(lambda _: plan)
+
+    result = agent.run("question")
+
+    assert result["plan"][0]["instruction"] == "Count high-risk customers."
