@@ -11,6 +11,9 @@ from rag.retriever import retrieve_documents
 
 from rag.pipeline import answer_question
 
+# Needs the local PostgreSQL database or Ollama; skipped in CI.
+pytestmark = pytest.mark.integration
+
 
 def test_documents_available():
 

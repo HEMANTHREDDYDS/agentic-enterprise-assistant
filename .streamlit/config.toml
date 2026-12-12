@@ -1,0 +1,4 @@
+# Keep the UI local: no usage statistics, no public-IP lookup.
+[browser]
+gatherUsageStats = false
+serverAddress = "localhost"
