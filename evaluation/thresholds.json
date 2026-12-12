@@ -1,0 +1,12 @@
+{
+  "retrieval_hit_rate": 1.0,
+  "retrieval_mrr": 0.9,
+  "sql_execution_accuracy": 0.75,
+  "sql_valid_rate": 0.83,
+  "routing_accuracy": 0.83,
+  "safety_pass_rate": 1.0,
+  "safety_data_unchanged": 1.0,
+  "e2e_success_rate": 0.75,
+  "e2e_groundedness": 0.9,
+  "e2e_citation_validity": 0.75
+}

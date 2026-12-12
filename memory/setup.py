@@ -173,7 +173,8 @@ def apply_schema_and_grants(database: str):
 
         sql.SQL(
             "GRANT SELECT, INSERT ON memory.approval_decisions, "
-            "memory.report_exports, memory.audit_logs TO {}"
+            "memory.report_exports, memory.audit_logs, "
+            "memory.run_metrics TO {}"
         ),
 
         # Phase 9: read users; update only login bookkeeping.

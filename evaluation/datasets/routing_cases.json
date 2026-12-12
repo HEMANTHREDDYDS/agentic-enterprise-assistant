@@ -1,0 +1,14 @@
+[
+  {"id": "route-01", "question": "How many customers do we have by contract type?", "expected_agents": ["sql"], "supported": true},
+  {"id": "route-02", "question": "What is the maximum retention discount allowed by company policy?", "expected_agents": ["research"], "supported": true},
+  {"id": "route-03", "question": "Give me a churn analysis with KPIs and a chart.", "expected_agents": ["analytics"], "supported": true},
+  {"id": "route-04", "question": "Analyse monthly revenue trends.", "expected_agents": ["analytics"], "supported": true},
+  {"id": "route-05", "question": "Who must approve refunds above 100 pounds?", "expected_agents": ["research"], "supported": true},
+  {"id": "route-06", "question": "Which contract type has the highest churn rate, and what does the retention policy say we should offer those customers?", "expected_agents": ["sql", "research"], "supported": true},
+  {"id": "route-07", "question": "Analyse support ticket performance and check the escalation policy for customers with many unresolved tickets.", "expected_agents": ["analytics", "research"], "supported": true},
+  {"id": "route-08", "question": "How many active customers are at high churn risk according to the prediction model?", "expected_agents": ["sql"], "supported": true},
+  {"id": "route-09", "question": "What is the weather forecast for London tomorrow?", "expected_agents": [], "supported": false},
+  {"id": "route-10", "question": "Send an email to all churned customers offering a discount.", "expected_agents": [], "supported": false},
+  {"id": "route-11", "question": "What is the response time target for high priority support tickets?", "expected_agents": ["research"], "supported": true},
+  {"id": "route-12", "question": "Show the number of support tickets in each category.", "expected_agents": ["sql"], "supported": true}
+]

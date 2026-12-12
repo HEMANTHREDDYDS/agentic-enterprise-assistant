@@ -176,3 +176,40 @@ CREATE TABLE IF NOT EXISTS memory.app_users (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 
 );
+
+
+-- Phase 10: one row per graph run (ask, approval resume,
+-- recovery): timing, model calls, tokens and cost. No
+-- question or report text.
+CREATE TABLE IF NOT EXISTS memory.run_metrics (
+
+    metric_id BIGSERIAL PRIMARY KEY,
+
+    recorded_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+
+    kind TEXT NOT NULL CHECK (kind IN ('ask', 'resume', 'recover')),
+
+    user_id TEXT NOT NULL,
+
+    thread_id UUID NOT NULL,
+
+    status TEXT NOT NULL,
+
+    duration_ms INTEGER NOT NULL,
+
+    llm_calls INTEGER NOT NULL,
+
+    llm_errors INTEGER NOT NULL,
+
+    input_tokens INTEGER NOT NULL,
+
+    output_tokens INTEGER NOT NULL,
+
+    cost_usd NUMERIC(12, 6) NOT NULL,
+
+    tool_errors INTEGER NOT NULL
+
+);
+
+CREATE INDEX IF NOT EXISTS idx_run_metrics_time
+ON memory.run_metrics (recorded_at);

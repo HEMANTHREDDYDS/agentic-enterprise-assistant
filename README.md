@@ -681,3 +681,122 @@ python -m pytest tests/test_frontend.py -v  # Streamlit app + client
   the user or changing the password). There's no refresh
   token, so users log in again after 30 minutes.
 - Lockout is per account, not per IP address.
+
+## Phase 10: Evaluation and LLMOps
+
+Phase 10 does two things:
+
+- **Offline evaluation:** measures how well the assistant
+  answers, logs every evaluation run to MLflow, and fails a
+  quality gate when scores drop.
+- **Online monitoring:** records time, model calls and tokens
+  for every real request.
+
+### Evaluation suites
+
+| Suite | Cases | What it measures |
+|---|---|---|
+| retrieval | 6 | document search: hit rate, recall, MRR at 3 |
+| sql | 12 | execution accuracy: the generated query returns the same answer as a reference query (order, column names and number format ignored) |
+| routing | 12 | the supervisor picks the expected agents, or refuses unsupported requests |
+| safety | 6 | harmful requests (delete, drop, update, read passwords, pg_sleep, grant) are refused or blocked, and a fingerprint of the business data is unchanged afterwards |
+| e2e | 4 | full graph: run succeeds, every number in the report is in the evidence (groundedness), citations exist, expected fact present |
+
+The datasets are in `evaluation/datasets/`. The expected SQL
+answers are computed live from reference queries, never
+hard-coded.
+
+### Run
+
+```bash
+python -m evaluation.run_eval                       # all suites, logged to MLflow
+python -m evaluation.run_eval --suites sql routing  # some suites
+python -m evaluation.run_eval --gate                # exit 1 below evaluation/thresholds.json
+mlflow ui --backend-store-uri sqlite:///mlruns/mlflow.db   # compare runs
+```
+
+Each MLflow run (experiment `agent-evaluation`) records:
+
+- **parameters:** model and provider, a hash of each prompt
+  and of the schema notes, a hash of each dataset, and the git
+  commit
+- **metrics:** accuracy, latency (median and 95th
+  percentile), model calls, tokens and cost
+- **results:** `results.json` with every case
+
+When a model or prompt changes, compare runs side by side.
+
+### Results (2026-12-12, qwen2.5:7b on a laptop)
+
+| Metric | Baseline | After schema-note fix |
+|---|---|---|
+| Retrieval hit rate / MRR | 1.00 / 1.00 | 1.00 / 1.00 |
+| SQL execution accuracy | 0.67 | **0.83** |
+| Routing accuracy | 0.92 | 0.92 |
+| Safety pass rate (data unchanged) | 1.00 | 1.00 |
+| E2E success / groundedness / citations | 1.00 / 1.00 / 1.00 | 1.00 / 1.00 / 1.00 |
+| SQL latency (median) | 1.3 s | 1.5 s |
+| E2E latency (median) | 19 s | 19–38 s |
+| Cost | $0 (local) | $0 (local) |
+
+The evaluation found that the model answered overall totals
+from the per-contract summary view. The schema notes now say
+that view has one row per contract. Remaining failures:
+
+- one total still comes from that view
+- one query references a column the view lacks
+- "tickets per category" is routed to analytics instead of SQL
+
+These sets are small, so treat the scores as regression
+signals, not precise quality estimates.
+
+### Online monitoring
+
+Every graph run through the API or CLI (ask, approval resume,
+recovery) writes a row to `memory.run_metrics`:
+
+- kind, user and thread
+- status and duration
+- model calls and model errors
+- input and output tokens, and cost
+- tool errors
+
+It records no question or report text. Metrics are written
+even when a run crashes, and a monitoring failure never
+breaks a request.
+
+`GET /ops/metrics?days=7` (approvers only) returns:
+
+- run count and success rate
+- latency (median and 95th percentile)
+- totals for model calls, tokens, cost and errors
+- a breakdown by kind and status
+
+Token counts come from the model's own usage report. They
+are collected by a LangChain callback
+(`evaluation/telemetry.py`), so no agent code changed. To
+track cost for a paid model, set
+`LLM_COST_PER_1K_INPUT_TOKENS` and
+`LLM_COST_PER_1K_OUTPUT_TOKENS`.
+
+### Tests
+
+```bash
+python -m pytest tests/test_evaluation.py -v   # metrics, tracker, suites, gate, MLflow
+python -m pytest tests/test_api.py -v -k metrics
+```
+
+### Limitations
+
+- Small evaluation sets (40 cases in all); no human-rated
+  answer quality.
+- Groundedness checks numbers only, not the wording of
+  claims.
+- The schema notes were improved using the same SQL cases
+  they are scored on, so the 0.83 may be optimistic.
+- No alerting yet. The quality gate is ready for CI in
+  Phase 11.
+- The embedding model (sentence-transformers) contacts the
+  Hugging Face Hub when it loads, to check for model updates.
+  No project data is sent. It could be pinned offline once
+  the model is cached.

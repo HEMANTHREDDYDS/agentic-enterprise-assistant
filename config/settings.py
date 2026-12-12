@@ -91,6 +91,11 @@ class Settings(BaseSettings):
     API_MAX_BODY_BYTES: int = 65536
     API_REQUEST_TIMEOUT_SECONDS: float = 900.0
 
+    # Phase 10: LLM cost per 1,000 tokens (0 for the local
+    # model; set the provider's prices for Azure OpenAI).
+    LLM_COST_PER_1K_INPUT_TOKENS: float = 0.0
+    LLM_COST_PER_1K_OUTPUT_TOKENS: float = 0.0
+
     model_config = SettingsConfigDict(
         env_file=".env",
         extra="ignore"
