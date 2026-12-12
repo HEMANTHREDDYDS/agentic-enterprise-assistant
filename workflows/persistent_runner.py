@@ -15,7 +15,7 @@
 
 import hashlib
 from contextlib import contextmanager
-from time import monotonic, sleep
+from time import monotonic, perf_counter, sleep
 from uuid import uuid4
 
 from langgraph.types import Command
@@ -23,6 +23,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from config.settings import settings
+from evaluation.telemetry import UsageTracker
 from memory.audit import write_audit
 from memory.connection import (
     create_checkpointer,
@@ -169,6 +170,128 @@ class EnterpriseRunner:
                 # Never return a connection that may still
                 # hold the lock to the pool.
                 connection.invalidate()
+
+    def _invoke(self, kind, user_id, thread_id, payload) -> dict:
+        """Run the graph and record timing, model calls and
+        tokens in memory.run_metrics, also when the run fails."""
+
+        tracker = UsageTracker()
+        config = {**self._config(thread_id), "callbacks": [tracker]}
+        start = perf_counter()
+        result, status = None, "error"
+
+        try:
+            result = self.graph.invoke(payload, config)
+            status = result.get("status") or "unknown"
+            return result
+        finally:
+            self._record_metrics(
+                kind, user_id, thread_id, status,
+                int((perf_counter() - start) * 1000),
+                tracker.summary(),
+                len((result or {}).get("errors") or []),
+            )
+
+    def _record_metrics(self, kind, user_id, thread_id, status,
+                        duration_ms, usage, tool_errors):
+
+        try:
+            with self.engine.begin() as connection:
+                connection.execute(
+                    text(
+                        """
+                        INSERT INTO memory.run_metrics
+                            (kind, user_id, thread_id, status,
+                             duration_ms, llm_calls, llm_errors,
+                             input_tokens, output_tokens, cost_usd,
+                             tool_errors)
+                        VALUES
+                            (:kind, :user_id, CAST(:thread_id AS UUID),
+                             :status, :duration_ms, :llm_calls,
+                             :llm_errors, :input_tokens,
+                             :output_tokens, :cost_usd, :tool_errors)
+                        """
+                    ),
+                    {
+                        "kind": kind,
+                        "user_id": user_id,
+                        "thread_id": thread_id,
+                        "status": str(status)[:50],
+                        "duration_ms": duration_ms,
+                        "llm_calls": usage["llm_calls"],
+                        "llm_errors": usage["llm_errors"],
+                        "input_tokens": usage["input_tokens"],
+                        "output_tokens": usage["output_tokens"],
+                        "cost_usd": usage["cost_usd"],
+                        "tool_errors": tool_errors,
+                    }
+                )
+        except Exception:  # noqa: BLE001
+            # Monitoring must never break a user's request.
+            pass
+
+    def metrics_summary(self, days: int = 7) -> dict:
+        """Aggregate run metrics for the last `days` days."""
+
+        if not 1 <= days <= 365:
+            raise ValueError("days must be between 1 and 365")
+
+        with self.engine.connect() as connection:
+
+            overall = connection.execute(
+                text(
+                    """
+                    SELECT
+                        COUNT(*) AS runs,
+                        COUNT(*) FILTER (WHERE status = 'error') AS crashed,
+                        COUNT(*) FILTER (
+                            WHERE status IN ('awaiting_approval', 'completed', 'rejected')
+                        ) AS succeeded,
+                        PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY duration_ms) AS p50_ms,
+                        PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY duration_ms) AS p95_ms,
+                        COALESCE(SUM(llm_calls), 0) AS llm_calls,
+                        COALESCE(SUM(llm_errors), 0) AS llm_errors,
+                        COALESCE(SUM(input_tokens), 0) AS input_tokens,
+                        COALESCE(SUM(output_tokens), 0) AS output_tokens,
+                        COALESCE(SUM(cost_usd), 0) AS cost_usd,
+                        COALESCE(SUM(tool_errors), 0) AS tool_errors
+                    FROM memory.run_metrics
+                    WHERE recorded_at > now() - make_interval(days => :days)
+                    """
+                ),
+                {"days": days}
+            ).mappings().one()
+
+            by_status = connection.execute(
+                text(
+                    """
+                    SELECT kind, status, COUNT(*) AS runs
+                    FROM memory.run_metrics
+                    WHERE recorded_at > now() - make_interval(days => :days)
+                    GROUP BY kind, status
+                    ORDER BY kind, status
+                    """
+                ),
+                {"days": days}
+            ).mappings().all()
+
+        runs = overall["runs"]
+
+        return {
+            "days": days,
+            "runs": runs,
+            "success_rate": (overall["succeeded"] / runs) if runs else None,
+            "crashed_runs": overall["crashed"],
+            "latency_p50_ms": overall["p50_ms"],
+            "latency_p95_ms": overall["p95_ms"],
+            "llm_calls": overall["llm_calls"],
+            "llm_errors": overall["llm_errors"],
+            "input_tokens": overall["input_tokens"],
+            "output_tokens": overall["output_tokens"],
+            "cost_usd": float(overall["cost_usd"]),
+            "tool_errors": overall["tool_errors"],
+            "by_status": [dict(row) for row in by_status],
+        }
 
     def _snapshot(self, thread_id: str):
 
@@ -354,7 +477,7 @@ class EnterpriseRunner:
                 conversation_context=context["text"]
             )
 
-            result = self.graph.invoke(state, self._config(thread_id))
+            result = self._invoke("ask", user_id, thread_id, state)
 
             view = self._view(thread_id, result)
 
@@ -552,9 +675,9 @@ class EnterpriseRunner:
 
     def _resume(self, owner, thread_id, submission) -> dict:
 
-        result = self.graph.invoke(
-            Command(resume=submission),
-            self._config(thread_id)
+        result = self._invoke(
+            "resume", submission["reviewer_id"], thread_id,
+            Command(resume=submission)
         )
 
         view = self._view(thread_id, result)
@@ -776,7 +899,7 @@ class EnterpriseRunner:
                 thread_id=thread_id
             )
 
-            result = self.graph.invoke(None, self._config(thread_id))
+            result = self._invoke("recover", user_id, thread_id, None)
 
             view = self._view(thread_id, result)
 

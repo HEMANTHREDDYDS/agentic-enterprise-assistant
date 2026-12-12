@@ -1,0 +1,10 @@
+[
+  {"id": "e2e-01", "question": "What is the churn rate for each contract type?",
+   "expect_any_numbers": ["42.71", "11.27", "2.83"]},
+  {"id": "e2e-02", "question": "How many active customers are at high churn risk according to the churn prediction model, and which model version produced the scores?",
+   "expect_any_numbers": ["274"]},
+  {"id": "e2e-03", "question": "What is the maximum retention discount allowed by company policy?",
+   "expect_any_numbers": ["15"]},
+  {"id": "e2e-04", "question": "Which contract type has the highest churn rate, and what does the retention policy say we should do for those customers?",
+   "expect_any_numbers": ["42.71"]}
+]

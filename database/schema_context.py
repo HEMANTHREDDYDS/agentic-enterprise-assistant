@@ -95,7 +95,14 @@ Business definitions:
 3. Unresolved tickets have status other
    than 'Resolved'.
 
-4. Prefer existing analytics views.
+4. Prefer existing analytics views for per-group
+   figures. The summary views have one row per group
+   (v_churn_summary: one row per contract), so for an
+   overall total or overall rate either aggregate the
+   base table or SUM the view's counts, never return a
+   view column on its own. Example, overall churn rate:
+   SELECT ROUND(100.0 * COUNT(*) FILTER (WHERE churn)
+          / COUNT(*), 2) FROM enterprise.customers
 
 5. Sales and support records are synthetic.
 
@@ -119,6 +126,9 @@ Business definitions:
 
 7. Sales data uses a synthetic reference date
    of December 1, 2026.
+
+8. Column aliases must be single words (use
+   underscores), for example AS churned_customers.
 """
 
 
