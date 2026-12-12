@@ -1,4 +1,8 @@
+import pytest
 from agents.analytics_agent import AnalyticsAgent
+
+# Needs the local PostgreSQL database or Ollama; skipped in CI.
+pytestmark = pytest.mark.integration
 
 
 def test_churn_analysis():

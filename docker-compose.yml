@@ -26,5 +26,81 @@ services:
       timeout: 5s
       retries: 5
 
+  # Phase 11: the application. Start with
+  #   docker compose --profile app up -d --build
+  # The model runs on the host (Ollama); ports stay on 127.0.0.1.
+  api:
+    profiles: ["app"]
+    build: .
+    image: agentic-enterprise-assistant:latest
+    container_name: enterprise_api
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DB_HOST: postgres
+      API_HOST: 0.0.0.0
+      OLLAMA_BASE_URL: http://host.docker.internal:11434
+      MCP_ENABLED: "true"
+      # Never send prompts or data to LangSmith from the
+      # container, even if .env turns tracing on.
+      LANGSMITH_TRACING: "false"
+      LANGCHAIN_TRACING_V2: "false"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${API_HOST_PORT:-8000}:8000"
+    volumes:
+      - ./reports:/app/reports
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /app/logs:uid=10001,gid=10001,mode=0700
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  ui:
+    profiles: ["app"]
+    image: agentic-enterprise-assistant:latest
+    container_name: enterprise_ui
+    restart: unless-stopped
+    environment:
+      API_BASE_URL: http://api:8000
+      LANGSMITH_TRACING: "false"
+      LANGCHAIN_TRACING_V2: "false"
+    command:
+      - streamlit
+      - run
+      - frontend/app.py
+      - --server.address=0.0.0.0
+      - --server.port=8501
+      - --server.headless=true
+      - --browser.gatherUsageStats=false
+      # A fixed address stops Streamlit looking up the public IP.
+      - --browser.serverAddress=localhost
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${UI_HOST_PORT:-8501}:8501"
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /home/app:uid=10001,gid=10001,mode=0700
+    security_opt:
+      - no-new-privileges:true
+
 volumes:
   postgres_data:

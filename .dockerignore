@@ -1,0 +1,21 @@
+# Never send secrets, data or local state into the image
+.env
+.env.*
+!.env.example
+venv/
+.venv/
+.git/
+data/
+mlruns/
+mlartifacts/
+reports/
+logs/
+**/__pycache__/
+*.pyc
+.pytest_cache/
+.vscode/
+.idea/
+.DS_Store
+docs/
+tests/
+scripts/

@@ -19,6 +19,7 @@ dicts back.
 
 import asyncio
 import atexit
+import os
 import sys
 import threading
 import time
@@ -29,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from mcp import ClientSession, StdioServerParameters
-from mcp.client.stdio import stdio_client
+from mcp.client.stdio import get_default_environment, stdio_client
 from mcp.shared.exceptions import McpError
 
 from config.settings import settings
@@ -110,6 +111,47 @@ class ToolCallResult:
         }
 
 
+# Settings the MCP server process needs. They are passed
+# explicitly because the server starts with a minimal
+# environment, and in a container there is no .env file for
+# it to read. Only the two read-only database URLs are sent:
+# never the admin or memory URLs, or the login secret.
+SERVER_SETTINGS = (
+    "AGENT_DATABASE_URL",
+    "RESEARCH_DATABASE_URL",
+    "MCP_TRANSPORT",
+    "MCP_SQL_MAX_ROWS",
+    "MCP_SQL_TIMEOUT_MS",
+    "MCP_MAX_TOP_K",
+    "MCP_LOG_LEVEL",
+)
+
+# Process settings passed through when present, so the
+# embedding model loads from the image cache without network.
+PASSTHROUGH = (
+    "HF_HOME",
+    "HF_HUB_OFFLINE",
+    "TRANSFORMERS_OFFLINE",
+    "DO_NOT_TRACK",
+)
+
+
+def server_environment() -> dict[str, str]:
+
+    env = get_default_environment()
+
+    for name in SERVER_SETTINGS:
+        value = getattr(settings, name)
+        if value not in ("", None):
+            env[name] = str(value)
+
+    for name in PASSTHROUGH:
+        if name in os.environ:
+            env[name] = os.environ[name]
+
+    return env
+
+
 def server_parameters(
     module: str | None = None,
     env: dict[str, str] | None = None
@@ -119,7 +161,7 @@ def server_parameters(
         command=sys.executable,
         args=["-m", module or settings.MCP_SERVER_MODULE],
         cwd=str(PROJECT_ROOT),
-        env=env
+        env=env if env is not None else server_environment()
     )
 
 
