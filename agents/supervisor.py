@@ -1,0 +1,236 @@
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from langchain_core.prompts import ChatPromptTemplate
+
+from config.llm import get_llm
+
+
+class PlannedTask(BaseModel):
+
+    agent: Literal[
+        "sql",
+        "research",
+        "analytics"
+    ]
+
+    instruction: str
+
+    analysis_type: Literal[
+        "none",
+        "churn",
+        "revenue",
+        "support",
+        "escalation"
+    ] = "none"
+
+
+class TaskPlan(BaseModel):
+
+    supported: bool
+
+    reason: str
+
+    tasks: list[PlannedTask] = Field(
+        default_factory=list,
+        max_length=6
+    )
+
+
+SUPERVISOR_PROMPT = ChatPromptTemplate.from_messages([
+
+    (
+        "system",
+        """
+You are the supervisor of an enterprise AI system.
+
+Your responsibility is to understand the user's
+request and create an executable task plan.
+
+Available agents:
+
+1. SQL Agent
+   - Retrieve structured business information.
+   - Generate read-only PostgreSQL queries.
+   - Answer customer, sales and support questions.
+
+2. Research Agent
+   - Retrieve company policies.
+   - Search enterprise documents.
+   - Find approval requirements and procedures.
+
+3. Analytics Agent
+   - Calculate business KPIs.
+   - Supported analysis types:
+     churn, revenue, support, escalation.
+
+Planning rules:
+
+- Select only agents necessary for the request.
+- Break complex questions into independent tasks.
+- Use no more than six tasks.
+- Do not repeat identical tasks.
+- For analytics tasks, specify a valid analysis_type.
+- For SQL and research tasks, use analysis_type none.
+- Never plan database writes or external actions.
+- Never invent unavailable capabilities.
+- Tasks must be independently executable using
+  the original user request and existing data.
+- If the request is outside supported capabilities,
+  set supported to false and explain why.
+
+Reporting and validation are automatically
+performed by the workflow after task execution.
+The reporting step combines task results into
+findings and recommendations.
+
+Do not include reporting, validation,
+recommendation or synthesis tasks.
+
+A request that asks for recommendations or
+actions is still supported: plan the data and
+policy tasks it needs, and the reporting step
+will produce the recommendations.
+        """
+    ),
+
+    (
+        "human",
+        "{question}"
+    )
+
+])
+
+
+class SupervisorAgent:
+
+    def __init__(self):
+
+        self.llm = get_llm().with_structured_output(
+            TaskPlan
+        )
+
+    def run(self, question: str):
+
+        chain = SUPERVISOR_PROMPT | self.llm
+
+        response = chain.invoke({
+
+            "question": question
+
+        })
+
+        if response is None:
+
+            raise ValueError(
+                "Supervisor failed to create a plan"
+            )
+
+        if not response.supported:
+
+            return {
+
+                "supported": False,
+
+                "reason": response.reason,
+
+                "plan": []
+
+            }
+
+        if not response.tasks:
+
+            raise ValueError("Empty execution plan")
+
+        plan = []
+
+        seen = set()
+
+        for task in response.tasks:
+
+            if not task.instruction.strip():
+
+                raise ValueError("Empty task instruction")
+
+            if task.agent == "analytics":
+
+                # The analytics agent can only run the
+                # predefined KPI analyses. Skip tasks the
+                # model routed here without one, such as
+                # "recommend actions": the reporting step
+                # covers those.
+                if task.analysis_type == "none":
+
+                    continue
+
+            elif task.analysis_type != "none":
+
+                raise ValueError(
+                    "Unexpected analytics type"
+                )
+
+            # An analytics task always runs the whole
+            # analysis for its type, so two analytics
+            # tasks of one type are duplicates however
+            # they are worded.
+            if task.agent == "analytics":
+
+                signature = (
+                    task.agent,
+                    task.analysis_type
+                )
+
+            else:
+
+                signature = (
+                    task.agent,
+                    task.instruction.strip().lower(),
+                    task.analysis_type
+                )
+
+            if signature in seen:
+                continue
+
+            seen.add(signature)
+
+            plan.append({
+
+                "task_id": f"T{len(plan) + 1}",
+
+                "agent": task.agent,
+
+                "instruction": task.instruction,
+
+                "analysis_type": task.analysis_type,
+
+                "status": "pending",
+
+                "attempts": 0
+
+            })
+
+        if not plan:
+
+            raise ValueError("No executable tasks in plan")
+
+        return {
+
+            "supported": True,
+
+            "reason": response.reason,
+
+            "plan": plan
+
+        }
+
+
+if __name__ == "__main__":
+
+    import json
+
+    question = input("Business request: ")
+
+    result = SupervisorAgent().run(question)
+
+    print(json.dumps(result, indent=2))

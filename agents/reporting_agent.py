@@ -21,7 +21,10 @@ class ReportContent(BaseModel):
     limitations: list[str]
 
     citations: list[str] = Field(
-        description="Evidence identifiers such as A1, S1"
+        description=(
+            "Bare evidence identifiers only, "
+            "such as A1, S1"
+        )
     )
 
 

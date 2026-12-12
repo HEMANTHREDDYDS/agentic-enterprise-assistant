@@ -35,3 +35,8 @@ pypdf
 sqlglot
 matplotlib
 reportlab
+
+langgraph
+langgraph-checkpoint
+langsmith
+tenacity

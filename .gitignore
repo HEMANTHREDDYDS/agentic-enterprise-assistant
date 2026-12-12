@@ -31,3 +31,9 @@ data/raw/*
 reports/*.pdf
 reports/report_*.md
 reports/charts/*.png
+
+logs/
+.env
+.venv/
+__pycache__/
+.pytest_cache/

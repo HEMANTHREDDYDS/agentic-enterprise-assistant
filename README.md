@@ -35,3 +35,35 @@ The system implements five specialist components:
 - Structured Pydantic outputs
 - Automated report validation
 - PDF and Markdown report generation
+
+## Agentic AI Orchestration
+
+The enterprise assistant uses LangGraph to
+coordinate multiple specialist AI agents.
+
+### Features
+
+- LLM-based autonomous task planning
+- Supervisor-based agent orchestration
+- Dynamic conditional routing
+- Shared workflow state
+- Secure natural language-to-SQL
+- RAG-based enterprise policy retrieval
+- Deterministic business analytics
+- Automated report generation
+- Evidence-based report validation
+- Self-correction and bounded retries
+- In-memory workflow checkpointing
+- Execution logging and observability
+
+### Architecture
+
+![LangGraph Architecture](docs/langgraph_architecture.png)
+
+### Run the Assistant
+
+python -m workflows.run_agent
+
+### Run Automated Tests
+
+python -m pytest tests/ -v
