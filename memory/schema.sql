@@ -147,3 +147,32 @@ ON memory.audit_logs (thread_id, event_time);
 
 CREATE INDEX IF NOT EXISTS idx_audit_time
 ON memory.audit_logs (event_time);
+
+
+-- Phase 9: application users. Created and changed only by
+-- the administrator CLI (python -m backend.users). The
+-- application role may read users and update only the
+-- login bookkeeping columns.
+CREATE TABLE IF NOT EXISTS memory.app_users (
+
+    user_id TEXT PRIMARY KEY
+        CHECK (user_id ~ '^[A-Za-z0-9_.@-]{1,128}$'),
+
+    password_hash TEXT NOT NULL,
+
+    role TEXT NOT NULL
+        CHECK (role IN ('analyst', 'approver')),
+
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+
+    failed_logins INTEGER NOT NULL DEFAULT 0,
+
+    locked_until TIMESTAMPTZ,
+
+    password_changed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+
+    last_login_at TIMESTAMPTZ,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+
+);
