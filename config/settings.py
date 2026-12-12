@@ -61,6 +61,19 @@ class Settings(BaseSettings):
     DEV_USER_ID: str = ""
     APPROVAL_LOCK_TIMEOUT_SECONDS: float = 30.0
 
+    # Phase 8: churn model tracked and registered with
+    # local MLflow. Empty tracking URI means the SQLite
+    # store in ./mlruns (nothing leaves this machine).
+    MLFLOW_TRACKING_URI: str = ""
+    CHURN_MODEL_NAME: str = "churn_classifier"
+    CHURN_MODEL_ALIAS: str = "champion"
+    # A model is promoted only if its held-out ROC AUC
+    # reaches this value and is not worse than the
+    # current champion's.
+    CHURN_MIN_ROC_AUC: float = 0.80
+    CHURN_HIGH_RISK_THRESHOLD: float = 0.60
+    CHURN_MEDIUM_RISK_THRESHOLD: float = 0.30
+
     model_config = SettingsConfigDict(
         env_file=".env",
         extra="ignore"

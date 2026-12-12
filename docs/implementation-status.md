@@ -1,6 +1,6 @@
 # Implementation status
 
-Last updated: 2026-12-12, branch `phase-7-memory-approval`.
+Last updated: 2026-12-12, branch `phase-8-databricks-mlflow`.
 
 Status values: **complete** (acceptance checks run and
 passing), **partial**, **not started**, **blocked**.
@@ -15,7 +15,8 @@ else is reported, not re-verified.
 | LLM | Ollama `qwen2.5:7b` (local) |
 | Database | Docker `enterprise_postgres`, `pgvector/pgvector:pg16`, bound to 127.0.0.1 |
 | Key packages | langgraph 1.3.2, langgraph-checkpoint-postgres 3.3.0, mcp 1.30.0, sqlglot 30.40.0, SQLAlchemy 2.1.10, psycopg 3.3.10 |
-| Test suite | `python -m pytest tests/`: **194 passed**, 0 failed, 0 skipped (2026-12-12) |
+| Key packages (Phase 8) | mlflow 3.18.1, scikit-learn 1.9.1 |
+| Test suite | `python -m pytest tests/`: **223 passed**, 0 failed, 0 skipped (2026-12-12) |
 
 ## Summary
 
@@ -28,7 +29,7 @@ else is reported, not re-verified.
 | 5 LangGraph orchestration | complete | `test_graph.py`, `test_supervisor.py` |
 | 6 MCP integration | complete | 105 tests (`test_mcp_*`); graph tool calls traced to MCP server log by correlation id |
 | 7 Memory, approval, security | complete for local single-user scope | 43 tests (`test_phase7_memory_approval.py`, `test_approval_unit.py`) plus live two-process CLI run; **not production-ready** (development identity only) |
-| 8 Databricks and MLflow | not started | `churn_predictions` table exists and is empty |
+| 8 Databricks and MLflow | complete for local MLflow scope (your choice); Databricks and sentiment not built | 22 tests (`test_ml_churn.py`); `churn_classifier` v1 champion, held-out ROC AUC 0.837; 5,174 active customers scored; live assistant question answered from the predictions |
 | 9 FastAPI and Streamlit | not started | `backend/` has only `__init__.py`; `frontend/` is empty |
 | 10 Evaluation and LLMOps | partial | retrieval evaluation only (`evaluation/rag_evaluation.py`) |
 | 11 Docker, Azure, CI/CD | partial | Postgres via docker-compose; `.github/` exists, CI not verified; no app containers |
@@ -116,9 +117,70 @@ else is reported, not re-verified.
   the retention job does that on its own schedule.
 - Report files in `reports/` aren't removed by retention.
 
+## Phase 8 detail
+
+You chose local MLflow instead of Databricks.
+
+### Implemented
+
+- `ml/train_churn.py`: logistic regression and gradient
+  boosting are compared by 5-fold CV ROC AUC on an 80%
+  training split. The winner is evaluated once on the 20%
+  held-out split, logged to MLflow (params, metrics, data
+  SHA-256, git commit, signature) and registered as
+  `churn_classifier`. The model is saved in skops format, not
+  pickle.
+- Promotion gate: the `champion` alias moves only if held-out
+  ROC AUC ≥ 0.80 and is not below the current champion's.
+  Failed candidates stay registered and are tagged
+  `promotion_gate=failed`.
+- `ml/score_customers.py`: replaces `churn_predictions` in one
+  transaction with champion scores for active customers only,
+  each row tagged with `model_version`.
+- `enterprise.v_churn_risk_summary` view (risk level by
+  contract), granted SELECT to `enterprise_agent` and added to
+  the SQL allowlist. The schema notes say these are
+  predictions and that the model version must be reported.
+- MLflow runs on a local SQLite store in `mlruns/`
+  (git-ignored), with telemetry disabled.
+
+### Results (2026-12-12)
+
+| Item | Value |
+|---|---|
+| Rows | 7,043 (5,634 train / 1,409 test) |
+| CV ROC AUC | logistic 0.8395, gradient boosting 0.8356 |
+| Held-out (logistic) | ROC AUC 0.8373, PR AUC 0.6373, Brier 0.1399, F1 0.5843 |
+| Registered | `churn_classifier` v1, alias `champion` |
+| Scored | 5,174 active customers: High 274, Medium 1,017, Low 3,883 |
+| Live question | "How many active customers are at high churn risk by contract, and which model version?" → 274, all Month-to-month, `churn_classifier:v1`; validation passed; paused for approval |
+
+### Fixes found during the live run
+
+- The planner sometimes labelled a SQL task with an analysis
+  type, and the supervisor rejected the whole plan. Now the
+  stray label is dropped (the SQL agent never reads it).
+- The SQL validator rejected `AND`/`OR`/`CASE`, because
+  sqlglot 30 models them as functions. This broke every
+  filtered query. Fixed; unsafe functions nested inside them
+  are still rejected (tested).
+- The first model used class weighting, which inflated the
+  probabilities (Brier 0.172). It was removed so the stored
+  probabilities stay calibrated (Brier 0.140).
+
+### Limitations
+
+- No Databricks, no sentiment model, no serving endpoint.
+- The scored customers were also in the training data (a
+  single snapshot); the held-out metrics are the honest
+  estimate.
+- No drift monitoring or scheduled retraining.
+- The local model's report wording can be imprecise. In the
+  live run it said other contract types were "not included",
+  when they simply have no high-risk customers.
+
 ## Next action
 
-Phase 8 (Databricks and MLflow) needs the details of your churn and
-sentiment projects: model names and versions, signatures, whether a
-serving endpoint exists, or exported prediction files. Without them,
-only a clearly labelled fixture mode can be built.
+Phase 9 (FastAPI and Streamlit): an API and a user interface
+with real authentication, replacing the development identity
+from Phase 7.
