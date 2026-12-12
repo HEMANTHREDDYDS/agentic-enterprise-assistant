@@ -19,7 +19,7 @@ from agents.supervisor import PlannedTask, TaskPlan
 from agents.validation_agent import ValidationResult
 from mcp_server.client import MCPClient, shutdown_mcp_client
 from workflows import mcp_tools
-from workflows.run_agent import run_agent
+from workflows.run_agent import resume_agent, run_agent
 
 
 class FakeLLM:
@@ -107,6 +107,27 @@ def cleanup_reports():
         Path(path).unlink(missing_ok=True)
 
 
+def approve(result, decision="approved"):
+    """Phase 7: no export happens before a reviewer decides.
+    Check that, then approve the exact reviewed request."""
+
+    assert result["status"] == "awaiting_approval"
+
+    assert result["files"] == {}
+
+    pending = result["pending_approval"]
+
+    return resume_agent(
+        result["thread_id"],
+        {
+            "request_id": pending["request_id"],
+            "digest": pending["digest"],
+            "decision": decision,
+            "reviewer_id": "test-reviewer"
+        }
+    )
+
+
 def tools_used(result):
 
     return [
@@ -133,7 +154,7 @@ def test_sql_only(monkeypatch, cleanup_reports):
         )
     )
 
-    result = run_agent("How many customers per contract?")
+    result = approve(run_agent("How many customers per contract?"))
 
     cleanup_reports.extend(result["files"].values())
 
@@ -175,7 +196,7 @@ def test_rag_only(monkeypatch, cleanup_reports):
         )
     )
 
-    result = run_agent("What is the maximum retention discount?")
+    result = approve(run_agent("What is the maximum retention discount?"))
 
     cleanup_reports.extend(result["files"].values())
 
@@ -222,7 +243,7 @@ def test_hybrid_keeps_provenance_distinct(
         )
     )
 
-    result = run_agent("Analyse churn against retention policy")
+    result = approve(run_agent("Analyse churn against retention policy"))
 
     cleanup_reports.extend(result["files"].values())
 
@@ -390,7 +411,7 @@ def test_graph_still_works_without_mcp(monkeypatch, cleanup_reports):
         )
     )
 
-    result = run_agent("What is the maximum retention discount?")
+    result = approve(run_agent("What is the maximum retention discount?"))
 
     cleanup_reports.extend(result["files"].values())
 

@@ -38,5 +38,7 @@ reportlab
 
 langgraph
 langgraph-checkpoint
+langgraph-checkpoint-postgres==3.3.0
+psycopg-pool
 langsmith
 tenacity
