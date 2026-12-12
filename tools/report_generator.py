@@ -28,7 +28,8 @@ def generate_report_files(
     report,
     validation,
     evidence,
-    charts=None
+    charts=None,
+    report_id=None
 ):
 
     if not validation.get("approved"):
@@ -37,15 +38,23 @@ def generate_report_files(
             "Report failed automated validation"
         )
 
-    report_id = (
+    if report_id is None:
 
-        datetime.now().strftime("%Y%m%d_%H%M%S")
+        report_id = (
 
-        + "_"
+            datetime.now().strftime("%Y%m%d_%H%M%S")
 
-        + uuid4().hex[:8]
+            + "_"
 
-    )
+            + uuid4().hex[:8]
+
+        )
+
+    elif not all(
+        c.isalnum() or c in "-_" for c in str(report_id)
+    ):
+
+        raise ValueError("Invalid report_id")
 
     markdown_path = (
         REPORT_DIRECTORY / f"report_{report_id}.md"

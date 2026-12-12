@@ -26,6 +26,18 @@ from workflows.nodes import (
 
 )
 
+from workflows.approval import (
+
+    prepare_approval_node,
+
+    human_approval_node,
+
+    approval_stop_node,
+
+    route_approval
+
+)
+
 from workflows.routing import (
 
     route_supervisor,
@@ -71,6 +83,18 @@ def build_graph(checkpointer=None):
 
     builder.add_node(
         "validation", validation_node
+    )
+
+    builder.add_node(
+        "prepare_approval", prepare_approval_node
+    )
+
+    builder.add_node(
+        "human_approval", human_approval_node
+    )
+
+    builder.add_node(
+        "approval_stop", approval_stop_node
     )
 
     builder.add_node(
@@ -175,7 +199,7 @@ def build_graph(checkpointer=None):
 
         {
 
-            "finalise": "finalise",
+            "prepare_approval": "prepare_approval",
 
             "reporting": "reporting",
 
@@ -183,6 +207,32 @@ def build_graph(checkpointer=None):
 
         }
 
+    )
+
+    # Human approval: interrupt, then export or stop.
+
+    builder.add_edge(
+        "prepare_approval", "human_approval"
+    )
+
+    builder.add_conditional_edges(
+
+        "human_approval",
+
+        route_approval,
+
+        {
+
+            "finalise": "finalise",
+
+            "approval_stop": "approval_stop"
+
+        }
+
+    )
+
+    builder.add_edge(
+        "approval_stop", END
     )
 
     builder.add_edge(
