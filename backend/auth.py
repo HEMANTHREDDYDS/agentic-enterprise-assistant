@@ -105,7 +105,9 @@ def authenticate(engine, user_id: str, password: str) -> User:
     failure = AuthError("Invalid user id or password")
 
     try:
-        user_id = validate_user_id(user_id)
+        # User ids are case-insensitive: stored and matched in
+        # lower case, so "Hemanth" logs in as "hemanth".
+        user_id = validate_user_id((user_id or "").strip().lower())
     except Exception:  # noqa: BLE001
         _dummy_verify(password)
         raise failure from None
