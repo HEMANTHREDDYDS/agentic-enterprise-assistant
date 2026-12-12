@@ -16,6 +16,9 @@ from database.agent_connection import agent_engine
 from database.research_connection import research_engine
 from mcp_server.client import AsyncMCPClient, MCPClient, MCPToolError
 
+# Needs the local PostgreSQL database or Ollama; skipped in CI.
+pytestmark = pytest.mark.integration
+
 
 EXPECTED_TOOLS = {
     "list_tables",

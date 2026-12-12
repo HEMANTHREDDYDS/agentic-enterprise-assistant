@@ -5,6 +5,9 @@ from sqlalchemy.exc import DBAPIError
 
 from database.agent_connection import agent_engine
 
+# Needs the local PostgreSQL database or Ollama; skipped in CI.
+pytestmark = pytest.mark.integration
+
 
 def test_read_access():
 

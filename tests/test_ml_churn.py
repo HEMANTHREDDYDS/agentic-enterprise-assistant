@@ -197,6 +197,7 @@ def registry(tmp_path_factory, customers):
     mlflow.set_tracking_uri(previous)
 
 
+@pytest.mark.integration
 def test_training_registers_and_promotes(registry, customers):
 
     client, first = registry
@@ -220,6 +221,7 @@ def test_training_registers_and_promotes(registry, customers):
         assert f"cv_roc_auc_{kind}" in run.data.metrics
 
 
+@pytest.mark.integration
 def test_logged_model_signature_and_safe_format(registry):
 
     _, first = registry
@@ -231,6 +233,7 @@ def test_logged_model_signature_and_safe_format(registry):
     assert info.flavors["sklearn"]["serialization_format"] == "skops"
 
 
+@pytest.mark.integration
 def test_failed_gate_registers_but_keeps_champion(registry, customers):
 
     client, _ = registry
@@ -250,6 +253,7 @@ def test_failed_gate_registers_but_keeps_champion(registry, customers):
     assert tags["promotion_gate"] == "failed"
 
 
+@pytest.mark.integration
 def test_load_champion_without_alias_fails(registry):
 
     client, _ = registry
@@ -258,6 +262,7 @@ def test_load_champion_without_alias_fails(registry):
         load_champion(client, alias="does-not-exist")
 
 
+@pytest.mark.integration
 def test_scoring_writes_active_customers_once(registry):
 
     client, _ = registry
@@ -315,6 +320,7 @@ def test_scoring_writes_active_customers_once(registry):
     assert after == before
 
 
+@pytest.mark.integration
 def test_agent_reads_risk_view_but_cannot_change_predictions():
 
     with agent_engine.connect() as connection:
@@ -339,6 +345,7 @@ def test_agent_reads_risk_view_but_cannot_change_predictions():
         assert error.value.orig.sqlstate in ("25006", "42501")
 
 
+@pytest.mark.integration
 def test_sql_tool_path_allows_risk_view():
 
     from mcp_server.services import describe_table, execute_readonly_sql

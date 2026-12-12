@@ -27,6 +27,9 @@ from memory.setup import admin_conninfo
 from tests import fakes
 from workflows.persistent_runner import EnterpriseRunner
 
+# Needs the local PostgreSQL database or Ollama; skipped in CI.
+pytestmark = pytest.mark.integration
+
 
 TEST_DB = settings.MEMORY_TEST_DB_NAME
 

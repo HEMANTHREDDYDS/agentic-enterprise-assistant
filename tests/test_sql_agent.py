@@ -92,6 +92,7 @@ def test_unsafe_functions_inside_boolean_and_case_rejected(query):
         validate_sql(query)
 
 
+@pytest.mark.integration
 def test_query_execution():
 
     result = execute_sql(
@@ -104,6 +105,7 @@ def test_query_execution():
     assert result["records"][0]["total"] > 0
 
 
+@pytest.mark.integration
 def test_row_limit():
 
     result = execute_sql(

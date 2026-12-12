@@ -1,4 +1,6 @@
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
 
 
 class Settings(BaseSettings):
@@ -96,10 +98,38 @@ class Settings(BaseSettings):
     LLM_COST_PER_1K_INPUT_TOKENS: float = 0.0
     LLM_COST_PER_1K_OUTPUT_TOKENS: float = 0.0
 
+    # Phase 11: inside Docker the database host is the
+    # compose service name, not localhost. When DB_HOST is
+    # set, every database URL keeps its user, password and
+    # database but points at this host.
+    DB_HOST: str = ""
+
     model_config = SettingsConfigDict(
         env_file=".env",
         extra="ignore"
     )
+
+    @model_validator(mode="after")
+    def _apply_db_host(self):
+
+        if not self.DB_HOST:
+            return self
+
+        for name in (
+            "DATABASE_URL",
+            "AGENT_DATABASE_URL",
+            "RESEARCH_DATABASE_URL",
+            "MEMORY_DATABASE_URL",
+        ):
+            value = getattr(self, name)
+            if value:
+                rewritten = make_url(value).set(host=self.DB_HOST)
+                object.__setattr__(
+                    self, name,
+                    rewritten.render_as_string(hide_password=False),
+                )
+
+        return self
 
 
 settings = Settings()

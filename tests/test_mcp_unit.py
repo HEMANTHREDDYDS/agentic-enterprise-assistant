@@ -659,3 +659,40 @@ def test_validation_rejects_missing_or_out_of_scope_provenance():
     assert "S1: document evidence has no source" in issues
 
     assert "A1: MCP evidence has no correlation id" in issues
+
+
+def test_server_environment_passes_only_read_only_settings(monkeypatch):
+    # The MCP server gets the read-only URLs explicitly (no .env in
+    # a container) and never the admin, memory or auth secrets.
+    from mcp_server import client as mcp_client
+
+    fake = SimpleNamespace(
+        AGENT_DATABASE_URL="postgresql+psycopg://agent:a@db/x",
+        RESEARCH_DATABASE_URL="postgresql+psycopg://research:r@db/x",
+        DATABASE_URL="postgresql+psycopg://admin:secret@db/x",
+        MEMORY_DATABASE_URL="postgresql+psycopg://memory:m@db/y",
+        AUTH_JWT_SECRET="x" * 40,
+        MCP_TRANSPORT="stdio",
+        MCP_SQL_MAX_ROWS=500,
+        MCP_SQL_TIMEOUT_MS=10000,
+        MCP_MAX_TOP_K=10,
+        MCP_LOG_LEVEL="INFO",
+        MCP_SERVER_MODULE="mcp_server.server",
+    )
+    monkeypatch.setattr(mcp_client, "settings", fake)
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    monkeypatch.setenv("DATABASE_URL", fake.DATABASE_URL)
+    monkeypatch.setenv("AUTH_JWT_SECRET", fake.AUTH_JWT_SECRET)
+
+    env = mcp_client.server_parameters().env
+
+    assert env["AGENT_DATABASE_URL"] == fake.AGENT_DATABASE_URL
+    assert env["RESEARCH_DATABASE_URL"] == fake.RESEARCH_DATABASE_URL
+    assert env["MCP_SQL_MAX_ROWS"] == "500"
+    assert env["HF_HUB_OFFLINE"] == "1"
+    for name in ("DATABASE_URL", "MEMORY_DATABASE_URL", "AUTH_JWT_SECRET"):
+        assert name not in env
+    assert "secret" not in " ".join(env.values())
+
+    explicit = {"PATH": "/bin"}
+    assert mcp_client.server_parameters(env=explicit).env == explicit
