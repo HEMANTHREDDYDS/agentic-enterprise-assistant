@@ -124,6 +124,12 @@ Business definitions:
    WHERE risk_level = 'High'
    GROUP BY model_version, contract
 
+   To "identify" or "find" high-risk customers,
+   return these counts, not individual customers.
+   Select customer_id rows only when the request
+   explicitly asks for a list of specific
+   customers, and then use LIMIT 20.
+
 7. Sales data uses a synthetic reference date
    of December 1, 2026.
 

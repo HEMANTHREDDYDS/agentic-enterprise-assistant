@@ -17,7 +17,7 @@ else is reported, not re-verified.
 | Key packages | langgraph 1.3.2, langgraph-checkpoint-postgres 3.3.0, mcp 1.30.0, sqlglot 30.40.0, SQLAlchemy 2.1.10, psycopg 3.3.10 |
 | Key packages (Phase 8) | mlflow 3.18.1, scikit-learn 1.9.1 |
 | Key packages (Phase 9) | fastapi 0.167.0, uvicorn 0.56.0, streamlit 1.68.0, pyjwt 2.15.1, argon2-cffi 25.1.0 |
-| Test suite | `python -m pytest tests/`: **291 passed**, 0 failed, 0 skipped (2026-12-12); offline subset for CI (`-m "not integration"`): 168 passed in a clean copy with no `.env` |
+| Test suite | `python -m pytest tests/`: **293 passed**, 0 failed, 0 skipped (2026-12-12); offline subset for CI (`-m "not integration"`): 170 passed in a clean copy with no `.env` |
 
 ## Summary
 
@@ -355,6 +355,40 @@ Bugs found while building this phase, both fixed and tested:
   Docker image build, secret scan).
 - See the test summary at the top of this page for the latest full
   run.
+
+### Final end-to-end acceptance scenario (2026-12-12)
+
+Run through the API with the real model on the test database
+(demo users alice, bob, carol). Question: "Analyse customer churn
+by contract, identify high-risk customers using the available ML
+model, retrieve retention policy and prepare an executive report."
+
+| Step | Result |
+|---|---|
+| Plan | analytics (churn), SQL (churn risk predictions), research (retention policy); all MCP tool calls ok |
+| Report | awaiting approval in 30 s, validation passed on attempt 1; overall churn 26.54%, month-to-month 42.71%, 274 high-risk customers from the model, policy actions cited (48-hour review, discounts up to 15% with manager approval) |
+| API process restarted while pending | same request id and digest after restart |
+| Stale digest | refused, 409 STALE_APPROVAL |
+| Unauthorised user (bob) | refused, 404 |
+| Approver decision | completed; exactly 1 export, PDF 44 KB |
+| Replayed decision | refused, 409; still 1 export |
+| Follow-up "What actions should we take for that segment?" | resolved from context, new draft in 29 s |
+| Rejection of the follow-up | rejected; still 1 export |
+| Unavailable tool or database | covered by tests (`test_mcp_graph_e2e.py::test_database_unavailable`, MCP retry tests); not re-run live |
+
+The first attempts failed; the causes and fixes are listed in the
+technical guide (Phase 12). Observed limitation: the report states
+the model's results but did not name the model version unless
+asked.
+
+### Evaluation after the fixes (2026-12-12)
+
+Quality gate passed: retrieval 1.00/1.00, SQL 0.83 (valid 0.92),
+routing 0.92, safety 1.00 (data unchanged 1.00), end-to-end 1.00
+success, groundedness, citations and expected facts (median 17 s).
+A repeat end-to-end run gave the same 1.00 scores. One earlier run
+in between scored 0.75 end-to-end (e2e-04 rejected by the reviewer
+over wording), which led to the last fix.
 
 ## Status
 
