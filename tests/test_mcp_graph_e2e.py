@@ -21,6 +21,9 @@ from mcp_server.client import MCPClient, shutdown_mcp_client
 from workflows import mcp_tools
 from workflows.run_agent import resume_agent, run_agent
 
+# Needs the local PostgreSQL database or Ollama; skipped in CI.
+pytestmark = pytest.mark.integration
+
 
 class FakeLLM:
     """Returns a fixed structured response per schema."""

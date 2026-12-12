@@ -1,5 +1,9 @@
+import pytest
 from langchain_core.tools import tool
 from config.llm import get_llm
+
+# Needs the local PostgreSQL database or Ollama; skipped in CI.
+pytestmark = pytest.mark.integration
 
 
 @tool

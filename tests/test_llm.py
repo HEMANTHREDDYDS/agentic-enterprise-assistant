@@ -1,4 +1,8 @@
+import pytest
 from config.llm import get_llm
+
+# Needs the local PostgreSQL database or Ollama; skipped in CI.
+pytestmark = pytest.mark.integration
 
 
 def test_llm_connection():

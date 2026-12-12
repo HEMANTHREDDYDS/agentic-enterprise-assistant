@@ -17,7 +17,7 @@ else is reported, not re-verified.
 | Key packages | langgraph 1.3.2, langgraph-checkpoint-postgres 3.3.0, mcp 1.30.0, sqlglot 30.40.0, SQLAlchemy 2.1.10, psycopg 3.3.10 |
 | Key packages (Phase 8) | mlflow 3.18.1, scikit-learn 1.9.1 |
 | Key packages (Phase 9) | fastapi 0.167.0, uvicorn 0.56.0, streamlit 1.68.0, pyjwt 2.15.1, argon2-cffi 25.1.0 |
-| Test suite | `python -m pytest tests/`: **288 passed**, 0 failed, 0 skipped (2026-12-12) |
+| Test suite | `python -m pytest tests/`: **289 passed**, 0 failed, 0 skipped (2026-12-12); offline subset for CI (`-m "not integration"`): 167 passed in a clean copy with no `.env` |
 
 ## Summary
 
@@ -33,8 +33,8 @@ else is reported, not re-verified.
 | 8 Databricks and MLflow | complete for local MLflow scope (your choice); Databricks and sentiment not built | 22 tests (`test_ml_churn.py`); `churn_classifier` v1 champion, held-out ROC AUC 0.837; 5,174 active customers scored; live assistant question answered from the predictions |
 | 9 FastAPI and Streamlit | complete for local scope | 39 tests (`test_api.py`, `test_frontend.py`); live HTTP run with the real model: login, ask, cross-user 404, approver decision, PDF download, replay 409; Streamlit served. Plain HTTP on 127.0.0.1 only, TLS in Phase 11 |
 | 10 Evaluation and LLMOps | complete for local scope | 5 suites, 40 cases, MLflow experiment `agent-evaluation`, quality gate passed (SQL 0.83, routing 0.92, safety 1.00, e2e 1.00); run metrics per request and `/ops/metrics`; 24 new tests |
-| 11 Docker, Azure, CI/CD | partial | Postgres via docker-compose; `.github/` exists, CI not verified; no app containers |
-| 12 Portfolio | not started | README per phase only |
+| 11 Docker and CI | complete for local scope; Azure not used (your choice) | API and UI images, hardened compose services; live ask/approve/PDF flow through the API container; GitHub Actions workflow (offline tests, image build and checks, gitleaks); quality gate passed again |
+| 12 Portfolio | started | README rewritten as a project front page; per-phase detail in `docs/technical-guide.md` |
 
 ## Phase 7 detail
 
@@ -294,10 +294,50 @@ Bugs found while building this phase, both fixed and tested:
 - The embedding model checks the Hugging Face Hub on load
   (no project data is sent).
 
+## Phase 11 detail
+
+### Implemented
+
+- `Dockerfile`: python 3.11 slim, CPU-only PyTorch, embedding
+  model baked in and used offline, non-root uid 10001; no `.env`,
+  data, MLflow store or reports in the image.
+- `docker-compose.yml`: `api` and `ui` under the `app` profile;
+  ports on 127.0.0.1; read-only file system, tmpfs,
+  `no-new-privileges`; health checks; LangSmith tracing forced
+  off.
+- `DB_HOST` setting rewrites the host of every database URL.
+- MCP client passes the server only the read-only database URLs
+  and MCP limits (found by the container test: the server process
+  had no `.env` to read inside the container).
+- `.github/workflows/ci.yml`: offline tests, image build and
+  checks, gitleaks history scan. `pytest.ini` defines the
+  `integration` marker for tests needing PostgreSQL or Ollama.
+- `scripts/full_check.sh`: all tests plus the evaluation gate.
+
+### Results (2026-12-12)
+
+- Full suite 289 passed; offline subset 167 passed in a clean
+  copy with no `.env` and dummy connection settings.
+- Container flow on the test database with the real model: login,
+  ask (26 s, awaiting approval), owner self-approval refused
+  (independent mode), approver approval, PDF downloaded (44 KB),
+  replayed decision refused (409); no LangSmith requests in the
+  container log.
+- Evaluation gate passed: retrieval 1.00/1.00, SQL 0.83, routing
+  0.92, safety 1.00, e2e 1.00 on all four metrics, e2e median
+  19 s.
+
+### Limitations
+
+- The GitHub Actions run itself is verified only after the push.
+- CI skips integration tests and the evaluation gate (no data or
+  model on GitHub runners); run `scripts/full_check.sh` locally.
+- With `AUTH_REQUIRE_INDEPENDENT_APPROVAL=true` the report owner
+  gets 404 when viewing their own pending report or exports
+  (default mode unaffected).
+- No TLS and no cloud deployment.
+
 ## Next action
 
-Phase 11 (Docker, Azure, CI/CD): container images for the API
-and UI, a CI workflow running the tests and the evaluation
-gate, and HTTPS deployment. Deploying to Azure needs your
-Azure subscription and approval, because it creates paid
-resources.
+Phase 12 (portfolio polish): screenshots of the web app, a short
+demo walkthrough, and a final review of the documentation.

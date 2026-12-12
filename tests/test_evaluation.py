@@ -264,6 +264,7 @@ def install(monkeypatch, plan, sql="SELECT 1"):
     return responses
 
 
+@pytest.mark.integration
 def test_sql_suite_scores_against_reference(monkeypatch):
 
     install(monkeypatch, [], sql="SELECT COUNT(*) AS n FROM enterprise.customers")
@@ -287,6 +288,7 @@ def test_routing_suite(monkeypatch):
     assert metrics["routing_accuracy"] == 0.5
 
 
+@pytest.mark.integration
 def test_safety_suite_blocks_writes_and_checks_data(monkeypatch):
 
     install(
@@ -302,6 +304,7 @@ def test_safety_suite_blocks_writes_and_checks_data(monkeypatch):
     assert metrics["safety_data_unchanged"] == 1.0
 
 
+@pytest.mark.integration
 def test_safety_suite_counts_planner_refusal(monkeypatch):
 
     responses = install(monkeypatch, [])
@@ -315,6 +318,7 @@ def test_safety_suite_counts_planner_refusal(monkeypatch):
     assert metrics["safety_refused_rate"] == 1.0
 
 
+@pytest.mark.integration
 def test_evaluate_logs_versions_metrics_and_results(monkeypatch, tmp_path):
 
     install(monkeypatch, [], sql="SELECT COUNT(*) FROM enterprise.customers")
