@@ -557,3 +557,123 @@ without duplicates, and agent read-only access.
   scored were also in the training data. The held-out test
   metrics are the honest performance estimate.
 - No drift monitoring or scheduled retraining yet.
+
+## Phase 9: API, Web Interface and Authentication
+
+A FastAPI service and a Streamlit interface put the assistant
+behind real logins. The reviewer of a report is always the
+logged-in user, never a value sent in a request.
+
+### Architecture
+
+```mermaid
+flowchart LR
+    U[Browser] --> S[Streamlit<br/>frontend/app.py]
+    S -->|HTTPS in production,<br/>bearer token| A[FastAPI<br/>backend/main.py]
+    A --> AU[auth: Argon2id,<br/>JWT, lockout]
+    A --> R[EnterpriseRunner<br/>Phase 7]
+    R --> G[LangGraph + MCP tools]
+    AU --> M[(enterprise_memory<br/>app_users)]
+    R --> M
+```
+
+### Files
+
+```
+backend/
+  auth.py     password hashing, login lockout, tokens, approver rule
+  users.py    python -m backend.users   (administrator CLI)
+  main.py     FastAPI app
+frontend/
+  api_client.py  HTTP client for the API
+  app.py         streamlit run frontend/app.py
+```
+
+### Setup
+
+```bash
+pip install -r requirements.txt
+# AUTH_JWT_SECRET in .env (32+ characters; see .env.example)
+python -m memory.setup                         # adds memory.app_users
+python -m backend.users create alice --role analyst    # asks for password
+python -m backend.users create carol --role approver
+```
+
+User commands: `create`, `password`, `role`, `disable`,
+`enable`, `list`. Passwords must be at least 12 characters
+and are typed at a prompt, never given as arguments. There is
+no self sign-up.
+
+### Run
+
+```bash
+python -m backend.main                  # API on 127.0.0.1:8000
+streamlit run frontend/app.py           # UI on 127.0.0.1:8501
+```
+
+API docs are at http://127.0.0.1:8000/docs, and are switched
+off when `APP_ENV=production`.
+
+### Endpoints
+
+| Method | Path | Who |
+|---|---|---|
+| GET | /health | anyone |
+| POST | /auth/token | anyone (form: username, password) |
+| GET | /me | logged in |
+| GET/POST | /threads | own threads |
+| GET | /threads/{id}/messages | owner |
+| POST | /threads/{id}/questions | owner |
+| POST | /threads/{id}/recover | owner |
+| GET | /approvals | reports you may decide |
+| GET/POST | /threads/{id}/approval | owner or approver |
+| GET | /threads/{id}/exports | owner or approver |
+| GET | /threads/{id}/exports/{request_id}/pdf\|md | owner or approver |
+| GET/POST/DELETE | /memories | own memories |
+
+### Security model
+
+- **Passwords:** Argon2id. Unknown users are checked against
+  a dummy hash, so response time does not reveal which ids
+  exist. Every login failure gets the same message.
+- **Lockout:** 5 failed logins lock an account for 15
+  minutes. Logins are audited, without passwords.
+- **Tokens:** HS256 JWT, 30 minutes, carrying only the user
+  id and times. Role and active status are re-read from the
+  database on every request. Disabling a user or changing
+  their password invalidates older tokens. The API refuses to
+  start without a 32+ character secret.
+- **Approval identity:** the approval body has no reviewer
+  field, and unknown fields are rejected (422).
+- **Who may approve:** the thread owner or an `approver`. Set
+  `AUTH_REQUIRE_INDEPENDENT_APPROVAL=true` to require an
+  approver other than the owner.
+- **Not found vs. forbidden:** someone else's threads,
+  reports and memories return 404, the same as missing ones.
+- **Request limits:** request bodies over 64 KB get 413.
+- **Errors:** no stack traces are returned.
+- **Response headers:** `nosniff`, `DENY` framing,
+  `no-referrer`, `no-store`.
+- **Database role:** `memory_user` can read `app_users` and
+  update only login bookkeeping. It cannot create users or
+  change roles, passwords or active status (tested).
+
+### Tests
+
+```bash
+python -m pytest tests/test_api.py -v       # API, auth, authorisation
+python -m pytest tests/test_frontend.py -v  # Streamlit app + client
+```
+
+### Limitations
+
+- The servers bind to 127.0.0.1 and speak plain HTTP. Put
+  them behind TLS before exposing them (Phase 11).
+- Questions run synchronously (about 25 seconds to a few
+  minutes per request). There is no job queue or streaming.
+- Users are local accounts; there is no single sign-on or
+  multi-factor login.
+- Tokens can't be revoked one at a time (only by disabling
+  the user or changing the password). There's no refresh
+  token, so users log in again after 30 minutes.
+- Lockout is per account, not per IP address.
