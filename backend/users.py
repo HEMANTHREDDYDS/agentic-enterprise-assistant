@@ -16,10 +16,11 @@ Passwords are read with getpass (never from arguments).
 import argparse
 import getpass
 import os
+import secrets
 
 import psycopg
 
-from backend.auth import ROLES, hash_password
+from backend.auth import MIN_PASSWORD_LENGTH, ROLES, hash_password
 from config.settings import settings
 from memory.security import validate_user_id
 from memory.setup import admin_conninfo
@@ -34,7 +35,24 @@ def _connect(test: bool):
     return psycopg.connect(admin_conninfo(database), autocommit=True)
 
 
-def _read_password() -> str:
+def _generate_password() -> str:
+    """Readable random password, shown once on this terminal."""
+
+    words = secrets.token_urlsafe(12).replace("-", "x").replace("_", "y")
+
+    return f"{words[:4]}-{words[4:8]}-{words[8:12]}-{words[12:16]}"
+
+
+def _read_password(generate: bool = False) -> str:
+
+    if generate:
+        password = _generate_password()
+        print()
+        print("  Your new password (copy it now; it is not stored anywhere):")
+        print()
+        print(f"      {password}")
+        print()
+        return password
 
     # For scripted test setup only; never for real users.
     from_env = os.environ.get("APP_USER_PASSWORD")
@@ -42,18 +60,29 @@ def _read_password() -> str:
     if from_env:
         return from_env
 
-    first = getpass.getpass("New password: ")
-    second = getpass.getpass("Repeat password: ")
+    while True:
 
-    if first != second:
-        raise SystemExit("Passwords do not match")
+        first = getpass.getpass(
+            f"New password (at least {MIN_PASSWORD_LENGTH} characters): "
+        )
 
-    return first
+        if len(first) < MIN_PASSWORD_LENGTH:
+            print(
+                f"Too short ({len(first)} characters). "
+                f"Use at least {MIN_PASSWORD_LENGTH}; try again."
+            )
+            continue
+
+        if getpass.getpass("Repeat password: ") != first:
+            print("Passwords do not match; try again.")
+            continue
+
+        return first
 
 
 def create_user(connection, user_id: str, role: str, password: str):
 
-    validate_user_id(user_id)
+    user_id = validate_user_id(user_id.strip().lower())
 
     if role not in ROLES:
         raise ValueError(f"role must be one of {ROLES}")
@@ -109,6 +138,10 @@ def main():
     parser.add_argument("value", nargs="?", help="role for 'role'")
     parser.add_argument("--role", default="analyst", choices=ROLES)
     parser.add_argument("--test", action="store_true")
+    parser.add_argument(
+        "--generate", action="store_true",
+        help="create a random password and show it once",
+    )
     args = parser.parse_args()
 
     with _connect(args.test) as connection:
@@ -124,13 +157,20 @@ def main():
         if not args.user_id:
             raise SystemExit("user_id is required")
 
+        args.user_id = args.user_id.strip().lower()
+
         if args.command == "create":
-            create_user(connection, args.user_id, args.role, _read_password())
+            create_user(
+                connection, args.user_id, args.role,
+                _read_password(args.generate),
+            )
             print(f"Created {args.user_id} ({args.role})")
             return
 
         if args.command == "password":
-            done = set_password(connection, args.user_id, _read_password())
+            done = set_password(
+                connection, args.user_id, _read_password(args.generate)
+            )
         elif args.command == "role":
             done = set_role(connection, args.user_id, args.value or "")
         else:

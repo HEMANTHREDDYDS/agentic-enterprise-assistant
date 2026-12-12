@@ -601,8 +601,12 @@ python -m backend.users create carol --role approver
 
 User commands: `create`, `password`, `role`, `disable`,
 `enable`, `list`. Passwords must be at least 12 characters
-and are typed at a prompt, never given as arguments. There is
-no self sign-up.
+and are typed at a prompt, never given as arguments. The
+prompt asks again if a password is too short or the two
+entries differ. Add `--generate` to create a random password
+that is shown once instead (easier than typing an invisible
+password). User ids are case-insensitive (stored in lower
+case). There is no self sign-up.
 
 ### Run
 
